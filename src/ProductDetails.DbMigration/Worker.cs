@@ -1,6 +1,6 @@
 namespace ProductDetails.DbMigration;
 
-public class Worker(IHostApplicationLifetime hostApplicationLifetime, ILogger<Worker> logger) : BackgroundService
+public class Worker(DB db, IHostApplicationLifetime hostApplicationLifetime, ILogger<Worker> logger) : BackgroundService
 {
     private readonly IHostApplicationLifetime _hostApplicationLifetime = hostApplicationLifetime;
     private readonly ILogger<Worker> _logger = logger;
@@ -9,7 +9,7 @@ public class Worker(IHostApplicationLifetime hostApplicationLifetime, ILogger<Wo
     {
         _logger.LogInformation("Running migrations...");
 
-        await DB.MigrateAsync();
+        await db.MigrateAsync();
 
         _logger.LogInformation("Migrations complete.");
 

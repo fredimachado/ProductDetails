@@ -5,9 +5,10 @@ var builder = Host.CreateApplicationBuilder(args);
 
 builder.AddServiceDefaults();
 
-await DB.InitAsync("ProductDetails",
+var db = await DB.InitAsync("ProductDetails",
     MongoClientSettings.FromConnectionString(builder.Configuration.GetConnectionString("MongoDb")));
 
+builder.Services.AddSingleton(db);
 builder.Services.AddHostedService<Worker>();
 
 var host = builder.Build();

@@ -1,7 +1,6 @@
 ﻿using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Options;
 using MongoDB.Bson;
 using MongoDB.Bson.Serialization.Conventions;
 using MongoDB.Driver;
@@ -12,11 +11,11 @@ using ProductDetails.Domain.Products;
 using ProductDetails.Domain.Promotions;
 using ProductDetails.Domain.Tags;
 using ProductDetails.Infrastructure.Behaviors;
+using ProductDetails.Infrastructure.Data;
 using ProductDetails.Infrastructure.Data.Products;
 using ProductDetails.Infrastructure.Data.Promotions;
 using ProductDetails.Infrastructure.Data.Tags;
 using ProductDetails.Infrastructure.Messaging;
-using RabbitMQ.Client;
 
 namespace ProductDetails.Infrastructure;
 
@@ -65,7 +64,7 @@ public static class ServiceCollectionExtensions
 
         if (configuration.GetValue("RabbitMq:InitializeExchange", false))
         {
-            InitializeRabbitMqExchange(services);
+            services.AddHostedService<RabbitMqExchangeInitializer>();
         }
 
         return services;
@@ -101,21 +100,8 @@ public static class ServiceCollectionExtensions
             new ConventionPack { new EnumRepresentationConvention(BsonType.String) },
             _ => true);
 
-        DB.InitAsync("ProductDetails", mongoClientSettings)
-            .GetAwaiter()
-            .GetResult();
-    }
-
-    private static void InitializeRabbitMqExchange(IServiceCollection services)
-    {
-        using var scope = services.BuildServiceProvider().CreateScope();
-        var connection = scope.ServiceProvider.GetRequiredService<IConnection>();
-        var settings = scope.ServiceProvider.GetRequiredService<IOptions<RabbitMqSettings>>();
-
-        var channel = connection.CreateModel();
-        channel.ExchangeDeclare(exchange: ExchangeNameProvider.Get(settings.Value.ExchangeName),
-                                type: ExchangeType.Topic,
-                                durable: true,
-                                autoDelete: false);
+        // The initializer runs as a hosted service, so register it before anything that uses the database.
+        services.AddHostedService(_ => new MongoDbInitializer(mongoClientSettings));
+        services.AddSingleton(_ => DB.Default);
     }
 }

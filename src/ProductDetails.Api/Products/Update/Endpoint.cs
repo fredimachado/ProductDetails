@@ -20,6 +20,6 @@ public class Endpoint(IProductRepository productRepository) : Endpoint<Request>
 
         await _productRepository.UpdateAsync(product, cancellationToken);
 
-        await SendOkAsync(cancellationToken);
+        await Send.OkAsync(cancellationToken);
     }
 }

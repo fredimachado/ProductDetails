@@ -9,18 +9,10 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Aspire.Hosting.AppHost" Version="17.0.0" />
+    <PackageReference Include="Aspire.Hosting.Dotnet" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.MongoDB" Version="17.0.0" />
     <PackageReference Include="Aspire.Hosting.RabbitMQ" Version="17.0.0" />
     <PackageReference Include="AspNetCore.HealthChecks.Rabbitmq" Version="9.0.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.0" />
   </ItemGroup>
-  <ItemGroup>
-    <ProjectReference Include="..\ProductDetails.Api\ProductDetails.Api.csproj" />
-    <ProjectReference Include="..\ProductDetails.DbMigration\ProductDetails.DbMigration.csproj" />
-    <ProjectReference Include="..\ProductDetails.Promotion.Api\ProductDetails.Promotion.Api.csproj" />
-    <ProjectReference Include="..\ProductDetails.Promotion.Worker\ProductDetails.Promotion.Worker.csproj" />
-    <ProjectReference Include="..\ProductDetails.Tagging.Worker\ProductDetails.Tagging.Worker.csproj" />
-    <ProjectReference Include="..\ProductDetails.Worker\ProductDetails.Worker.csproj" />
-  </ItemGroup>
-
 </Project>

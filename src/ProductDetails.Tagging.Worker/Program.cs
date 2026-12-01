@@ -10,10 +10,7 @@ builder.Services.AddInfrastructure(builder.Configuration)
                 .AddRepositories()
                 .AddMediatR<AddPromotionTagsCommand>();
 
-builder.AddRabbitMQClient("rabbitmq", configureConnectionFactory: config =>
-{
-    config.DispatchConsumersAsync = true;
-});
+builder.AddRabbitMQClient("rabbitmq");
 
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 

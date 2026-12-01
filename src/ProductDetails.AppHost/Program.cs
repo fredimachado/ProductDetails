@@ -7,26 +7,26 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq", port: 55672)
     .WithDataVolume()
     .WithManagementPlugin(port: 45672);
 
-builder.AddProject<Projects.ProductDetails_DbMigration>("productdetails-dbmigration")
+builder.AddDotnetProject("productdetails-dbmigration", "../ProductDetails.DbMigration/ProductDetails.DbMigration.csproj")
     .WithReferenceWait(mongoDb);
 
-builder.AddProject<Projects.ProductDetails_Api>("productdetails-api")
+builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
     .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb);
 
-builder.AddProject<Projects.ProductDetails_Tagging_Worker>("productdetails-tagging-worker")
+builder.AddDotnetProject("productdetails-tagging-worker", "../ProductDetails.Tagging.Worker/ProductDetails.Tagging.Worker.csproj")
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
 
-builder.AddProject<Projects.ProductDetails_Promotion_Api>("productdetails-promotion-api")
+builder.AddDotnetProject("productdetails-promotion-api", "../ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.csproj")
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
 
-builder.AddProject<Projects.ProductDetails_Promotion_Worker>("productdetails-promotion-worker")
+builder.AddDotnetProject("productdetails-promotion-worker", "../ProductDetails.Promotion.Worker/ProductDetails.Promotion.Worker.csproj")
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
 
-builder.AddProject<Projects.ProductDetails_Worker>("productdetails-worker")
+builder.AddDotnetProject("productdetails-worker", "../ProductDetails.Worker/ProductDetails.Worker.csproj")
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
 

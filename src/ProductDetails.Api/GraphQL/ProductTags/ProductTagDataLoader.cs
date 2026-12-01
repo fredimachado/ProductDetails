@@ -5,7 +5,7 @@ namespace ProductDetails.Api.GraphQL.ProductTags;
 public sealed class ProductTagDataLoader(
     ITagRepository tagRepository,
     IBatchScheduler batchScheduler,
-    DataLoaderOptions? options = null) : BatchDataLoader<string, TagModel[]>(batchScheduler, options)
+    DataLoaderOptions options) : BatchDataLoader<string, TagModel[]>(batchScheduler, options)
 {
     private readonly ITagRepository _tagRepository = tagRepository;
 

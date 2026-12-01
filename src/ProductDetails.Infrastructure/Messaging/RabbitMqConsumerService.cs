@@ -19,7 +19,7 @@ internal class RabbitMqConsumerService(
     IOptions<RabbitMqSettings> options,
     ILogger<RabbitMqConsumerService> logger) : IHostedService, IDisposable
 {
-    private readonly ConcurrentDictionary<string, IModel> _channels = new();
+    private readonly ConcurrentDictionary<string, IChannel> _channels = new();
     private readonly IServiceProvider _serviceProvider = serviceProvider;
     private readonly IConnection _connection = connection;
     private readonly IMessageSubscriber _messageSubscriber = messageSubscriber;
@@ -28,24 +28,22 @@ internal class RabbitMqConsumerService(
 
     private readonly static ActivitySource ConsumerActivitySource = new("ProductDetails.Messaging.Consumer");
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    public async Task StartAsync(CancellationToken cancellationToken)
     {
         foreach (var handler in _messageSubscriber.Handlers)
         {
             try
             {
-                Subscribe(handler.Key, handler.Value);
+                await SubscribeAsync(handler.Key, handler.Value, cancellationToken);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "There was an error while subscribing to RabbitMQ.");
             }
         }
-
-        return Task.CompletedTask;
     }
 
-    private void Subscribe(Type type, Func<IServiceProvider, object, Task> handler)
+    private async Task SubscribeAsync(Type type, Func<IServiceProvider, object, Task> handler, CancellationToken cancellationToken)
     {
         var exchange = GeAttribute(type)?.ExchangeName ?? ExchangeNameProvider.Get(_settings.ExchangeName);
         var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(type.Name);
@@ -57,7 +55,7 @@ internal class RabbitMqConsumerService(
             return;
         }
 
-        var channel = _connection.CreateModel();
+        var channel = await _connection.CreateChannelAsync(cancellationToken: cancellationToken);
         if (!_channels.TryAdd(channelKey, channel))
         {
             _logger.LogError("Error while adding RabbitMQ channel for exchange '{Exchange}', queue '{Queue}', routingKey '{RoutingKey}'.",
@@ -69,13 +67,13 @@ internal class RabbitMqConsumerService(
         _logger.LogInformation("Added the channel: {ChannelNumber} for exchange '{Exchange}', queue '{Queue}', routingKey '{RoutingKey}'.",
             channel.ChannelNumber, exchange, queue, routingKey);
 
-        channel.QueueDeclare(queue);
+        await channel.QueueDeclareAsync(queue, cancellationToken: cancellationToken);
 
-        channel.QueueBind(queue, exchange, routingKey);
-        channel.BasicQos(prefetchSize: 0, prefetchCount: 1, global: false);
+        await channel.QueueBindAsync(queue, exchange, routingKey, cancellationToken: cancellationToken);
+        await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: cancellationToken);
 
         var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.Received += async (_, args) =>
+        consumer.ReceivedAsync += async (_, args) =>
         {
             using var scope = _serviceProvider.CreateScope();
 
@@ -102,8 +100,7 @@ internal class RabbitMqConsumerService(
 
                 await handler(scope.ServiceProvider, message);
 
-                channel.BasicAck(args.DeliveryTag, false);
-                await Task.Yield();
+                await channel.BasicAckAsync(args.DeliveryTag, multiple: false);
 
                 _logger.LogInformation("Finished processing message.");
             }
@@ -111,12 +108,11 @@ internal class RabbitMqConsumerService(
             {
                 _logger.LogError(ex, "Error while handling message.");
 
-                channel.BasicNack(args.DeliveryTag, multiple: false, requeue: false);
-                await Task.Yield();
+                await channel.BasicNackAsync(args.DeliveryTag, multiple: false, requeue: false);
             }
         };
 
-        channel.BasicConsume(queue, autoAck: false, consumer);
+        await channel.BasicConsumeAsync(queue, autoAck: false, consumer, cancellationToken);
 
         _logger.LogInformation("Subscribed to {MessageType} with routing key {RoutingKey} on exchange {Exchange}.",
             type.Name, routingKey, exchange);

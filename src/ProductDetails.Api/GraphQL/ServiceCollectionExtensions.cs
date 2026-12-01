@@ -9,10 +9,9 @@ public static class ServiceCollectionExtensions
     {
         services.AddGraphQLServer()
                 .AddAuthorization()
-                .AddInstrumentation(options => options.RenameRootActivity = true)
+                .AddInstrumentation()
                 .AddQueryType<ProductQueries>()
-                .AddTypeExtension<ProductTagsExtensions>()
-                .InitializeOnStartup();
+                .AddTypeExtension<ProductTagsExtensions>();
 
         return services;
     }

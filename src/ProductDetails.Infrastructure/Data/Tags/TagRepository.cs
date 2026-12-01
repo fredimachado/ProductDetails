@@ -4,11 +4,11 @@ using System.Linq.Expressions;
 
 namespace ProductDetails.Infrastructure.Data.Tags;
 
-internal class TagRepository : ITagRepository
+internal class TagRepository(DB db) : ITagRepository
 {
     public async Task<ProductTag?> GetByStockcodeAsync(string stockcode, CancellationToken cancellationToken)
     {
-        return await DB.Find<ProductTagEntity, ProductTag>()
+        return await db.Find<ProductTagEntity, ProductTag>()
             .Match(t => t.Stockcode == stockcode)
             .Project(EnabledTagsProjection)
             .ExecuteFirstAsync(cancellationToken);
@@ -16,7 +16,7 @@ internal class TagRepository : ITagRepository
 
     public async Task<IEnumerable<ProductTag>> GetByStockcodeAsync(string[] stockcodes, CancellationToken cancellationToken)
     {
-        return await DB.Find<ProductTagEntity, ProductTag>()
+        return await db.Find<ProductTagEntity, ProductTag>()
             .Match(t => stockcodes.Contains(t.Stockcode))
             .Project(EnabledTagsProjection)
             .ExecuteAsync(cancellationToken);
@@ -24,19 +24,19 @@ internal class TagRepository : ITagRepository
 
     public async Task SaveAsync(ProductTag productTag, CancellationToken cancellationToken)
     {
-        var existingProductTag = await DB.Find<ProductTagEntity>()
+        var existingProductTag = await db.Find<ProductTagEntity>()
             .Match(t => t.Stockcode == productTag.Stockcode)
             .ExecuteFirstAsync(cancellationToken);
 
         if (existingProductTag == null)
         {
-            await DB.InsertAsync(new ProductTagEntity(productTag.Stockcode, productTag.Tags.Select(t => new Tag(t.Kind, t.Category, t.PromotionId, t.IsEnabled, t.Value)).ToArray()), cancellation: cancellationToken);
+            await db.InsertAsync(new ProductTagEntity(productTag.Stockcode, productTag.Tags.Select(t => new Tag(t.Kind, t.Category, t.PromotionId, t.IsEnabled, t.Value)).ToArray()), cancellation: cancellationToken);
         }
         else
         {
             existingProductTag.CombineTags(productTag.Tags);
 
-            await DB.Update<ProductTagEntity>()
+            await db.Update<ProductTagEntity>()
                 .Match(t => t.Stockcode == productTag.Stockcode)
                 .ModifyWith(existingProductTag)
                 .ExecuteAsync(cancellationToken);

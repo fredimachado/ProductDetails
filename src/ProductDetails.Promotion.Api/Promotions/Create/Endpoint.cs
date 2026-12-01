@@ -23,6 +23,6 @@ public class Endpoint(IMediator mediator) : Endpoint<Request, Results<Ok, Proble
             request.StartDateUtc,
             request.EndDateUtc), cancellationToken);
 
-        await SendResultAsync(TypedResults.Ok());
+        await Send.ResultAsync(TypedResults.Ok());
     }
 }

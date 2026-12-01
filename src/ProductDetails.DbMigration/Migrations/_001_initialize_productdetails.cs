@@ -6,9 +6,9 @@ public class _001_initialize_productdetails : IMigration
 {
     public async Task UpgradeAsync()
     {
-        await DB.CreateCollectionAsync<ProductEntity>(options => { });
+        await DB.Default.CreateCollectionAsync<ProductEntity>(options => { });
 
-        await DB.Index<ProductEntity>()
+        await DB.Default.Index<ProductEntity>()
             .Key(p => p.Stockcode, KeyType.Ascending)
             .Option(o => o.Unique = true)
             .CreateAsync();

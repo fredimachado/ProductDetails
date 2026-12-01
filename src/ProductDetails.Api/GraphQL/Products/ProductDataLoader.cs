@@ -6,7 +6,7 @@ namespace ProductDetails.Api.GraphQL.Products;
 public sealed class ProductDataLoader(
     IProductRepository productRepository,
     IBatchScheduler batchScheduler,
-    DataLoaderOptions? options = null) : BatchDataLoader<string, ProductModel>(batchScheduler, options)
+    DataLoaderOptions options) : BatchDataLoader<string, ProductModel>(batchScheduler, options)
 {
     private readonly IProductRepository _productRepository = productRepository;
 
