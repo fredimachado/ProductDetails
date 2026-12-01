@@ -5,8 +5,7 @@ var mongoDb = builder.AddMongoDB("mongodb", port: 57017)
 
 var rabbitMq = builder.AddRabbitMQ("rabbitmq", port: 55672)
     .WithDataVolume()
-    .WithManagementPlugin(port: 45672)
-    .WithHealthCheck();
+    .WithManagementPlugin(port: 45672);
 
 builder.AddProject<Projects.ProductDetails_DbMigration>("productdetails-dbmigration")
     .WithReferenceWait(mongoDb);
