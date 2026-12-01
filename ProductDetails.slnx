@@ -1,0 +1,21 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ProductDetails.Api/ProductDetails.Api.csproj" />
+    <Project Path="src/ProductDetails.AppHost/ProductDetails.AppHost.csproj" />
+    <Project Path="src/ProductDetails.DbMigration/ProductDetails.DbMigration.csproj" />
+    <Project Path="src/ProductDetails.Domain/ProductDetails.Domain.csproj" />
+    <Project Path="src/ProductDetails.Infrastructure/ProductDetails.Infrastructure.csproj" />
+    <Project Path="src/ProductDetails.ServiceDefaults/ProductDetails.ServiceDefaults.csproj" />
+    <Project Path="src/ProductDetails.Worker/ProductDetails.Worker.csproj" />
+  </Folder>
+  <Folder Name="/src/Promotion/">
+    <Project Path="src/ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.csproj" />
+    <Project Path="src/ProductDetails.Promotion.Worker/ProductDetails.Promotion.Worker.csproj" />
+  </Folder>
+  <Folder Name="/src/Tagging/">
+    <Project Path="src/ProductDetails.Tagging.Worker/ProductDetails.Tagging.Worker.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ProductDetails.Domain.Tests/ProductDetails.Domain.Tests.csproj" />
+  </Folder>
+</Solution>
