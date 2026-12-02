@@ -1,5 +1,6 @@
 import ProductTile from "./ProductTile";
-import { useQuery, gql } from "@apollo/client";
+import { gql } from "@apollo/client";
+import { useQuery } from "@apollo/client/react";
 import { loadErrorMessages, loadDevMessages } from "@apollo/client/dev";
 
 loadDevMessages();

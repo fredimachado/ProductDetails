@@ -1,8 +1,9 @@
-import { ApolloProvider, ApolloClient, InMemoryCache } from "@apollo/client";
+import { ApolloClient, HttpLink, InMemoryCache } from "@apollo/client";
+import { ApolloProvider } from "@apollo/client/react";
 import ProductList from "./components/ProductList"
 
 const client = new ApolloClient({
-  uri: "http://localhost:5076/graphql/",
+  link: new HttpLink({ uri: "http://localhost:5076/graphql/" }),
   cache: new InMemoryCache()
 });
 

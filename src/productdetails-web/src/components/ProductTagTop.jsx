@@ -7,7 +7,7 @@ const ProductTagTop = ({ tag }) => {
     return colors[tag.category];
   }
   return (
-    <span className={`${getTagColor(tag)} p-2 rounded-sm text-xs text-white font-bold`}>{tag.text}</span>
+    <span className={`${getTagColor(tag)} p-2 rounded-xs text-xs text-white font-bold`}>{tag.text}</span>
   )}
 
 export default ProductTagTop
