@@ -7,20 +7,34 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq", port: 55672)
     .WithDataVolume()
     .WithManagementPlugin(port: 45672);
 
+// Optional: unset => both APIs start read-only (login 503, admin tokens rejected). Set it locally with
+// dotnet user-secrets set Parameters:admin-password <pw> --project src/ProductDetails.AppHost
+var adminPassword = builder.AddParameter("admin-password", secret: true)
+    .AsOptional();
+
+// Generated on the first run and kept in the AppHost user secrets, so tokens survive restarts.
+var adminJwtSigningKey = builder.AddParameter("admin-jwt-signing-key",
+    new GenerateParameterDefault { MinLength = 32, Special = false }, secret: true, persist: true);
+
 builder.AddDotnetProject("productdetails-dbmigration", "../ProductDetails.DbMigration/ProductDetails.DbMigration.csproj")
     .WithReferenceWait(mongoDb);
 
 var api = builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
     .WithExternalHttpEndpoints()
-    .WithReferenceWait(mongoDb);
+    .WithReferenceWait(mongoDb)
+    .WithEnvironment("ADMIN_PASSWORD", adminPassword)
+    .WithEnvironment("ADMIN_JWT_SIGNING_KEY", adminJwtSigningKey);
 
 builder.AddDotnetProject("productdetails-tagging-worker", "../ProductDetails.Tagging.Worker/ProductDetails.Tagging.Worker.csproj")
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
 
 builder.AddDotnetProject("productdetails-promotion-api", "../ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.csproj")
+    .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb)
-    .WithReferenceWait(rabbitMq);
+    .WithReferenceWait(rabbitMq)
+    .WithEnvironment("ADMIN_PASSWORD", adminPassword)
+    .WithEnvironment("ADMIN_JWT_SIGNING_KEY", adminJwtSigningKey);
 
 builder.AddDotnetProject("productdetails-promotion-worker", "../ProductDetails.Promotion.Worker/ProductDetails.Promotion.Worker.csproj")
     .WithReferenceWait(mongoDb)
