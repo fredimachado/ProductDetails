@@ -83,6 +83,18 @@ public class ProductTests
         result.Should().Throw<InvalidPromotionException>();
     }
 
+    [Fact]
+    public void SetPromotionalPrice_WhenAlreadyOnSale_ThrowsAndKeepsRegularPrice()
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 80m, wasPrice: 100m);
+
+        var result = () => product.SetPromotionalPrice(70m, "promotionId");
+
+        result.Should().Throw<ProductAlreadyOnSaleException>();
+        product.Price.Should().Be(80m);
+        product.WasPrice.Should().Be(100m);
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData(0)]

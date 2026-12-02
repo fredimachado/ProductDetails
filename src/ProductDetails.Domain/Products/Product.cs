@@ -1,4 +1,4 @@
-﻿using ProductDetails.Domain.Exceptions;
+using ProductDetails.Domain.Exceptions;
 
 namespace ProductDetails.Domain.Products;
 
@@ -42,6 +42,12 @@ public record Product(string Stockcode, string Name, string Description, string 
 
     internal void SetPromotionalPrice(decimal promotionalPrice, string promotionId)
     {
+        // Applying a second sale would overwrite WasPrice with the sale price and lose the regular price.
+        if (WasPrice is { } wasPrice)
+        {
+            throw new ProductAlreadyOnSaleException(Stockcode, Price, wasPrice);
+        }
+
         if (promotionalPrice >= Price)
         {
             throw new InvalidPromotionException(promotionId, Price, promotionalPrice);

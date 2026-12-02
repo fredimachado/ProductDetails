@@ -1,0 +1,58 @@
+using Microsoft.Extensions.Logging;
+using ProductDetails.Domain.Messages;
+using ProductDetails.Domain.Messaging;
+using ProductDetails.Domain.Products;
+
+namespace ProductDetails.Domain.Promotions;
+
+public sealed class PromotionScheduler(
+    IPromotionRepository promotionRepository,
+    IProductRepository productRepository,
+    IBusPublisher publisher,
+    ILogger<PromotionScheduler> logger)
+{
+    public async Task RunAsync(DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        await PublishExpiredPromotions(nowUtc, cancellationToken);
+        await PublishStartedPromotions(nowUtc, cancellationToken);
+    }
+
+    private async Task PublishExpiredPromotions(DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        var applied = await promotionRepository.GetAppliedPromotionsAsync(cancellationToken);
+
+        foreach (var promotion in applied.Where(p => p.HasEndedAt(nowUtc)))
+        {
+            logger.LogInformation("Publishing expired promotion: {@Promotion}", promotion);
+
+            await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
+            await publisher.Publish(new ProductPromotionExpiredMessage(promotion.PromotionId!, promotion.Stockcode));
+        }
+    }
+
+    private async Task PublishStartedPromotions(DateTimeOffset nowUtc, CancellationToken cancellationToken)
+    {
+        // A promotion that ended before it was ever applied (the worker was down) stays unapplied.
+        var unpublished = await promotionRepository.GetUnpublishedPromotionsAsync(cancellationToken);
+
+        foreach (var promotion in unpublished.Where(p => p.IsRunningAt(nowUtc)))
+        {
+            var product = await productRepository.GetByStockcodeAsync(promotion.Stockcode, cancellationToken);
+            if (product == null)
+            {
+                logger.LogWarning("Product with stockcode {Stockcode} not found", promotion.Stockcode);
+                continue;
+            }
+
+            logger.LogInformation("Publishing promotion: {@Promotion}", promotion);
+
+            await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);
+            await publisher.Publish(new ProductPromotionMessage(
+                promotion.PromotionId!,
+                promotion.Stockcode,
+                product.Price,
+                promotion.PromotionalPrice,
+                promotion.EndDateUtc));
+        }
+    }
+}
