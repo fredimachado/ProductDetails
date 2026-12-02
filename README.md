@@ -138,6 +138,19 @@ Promotions start immediately. The worker applies new promotions on its next pass
 specified through the API. The form only offers products at their regular price because a second promotion on a
 sale item could overwrite its regular price.
 
+## Live storefront updates
+
+ProductDetails.Api serves a SignalR hub at `/hubs/products`. It sends `ProductsChanged`, with no arguments, after each admin
+write (insert, update, tag assign, tag remove) and whenever the product or tagging worker applies or expires a promotion.
+
+The workers publish `ProductChangedMessage` on the RabbitMQ `product` exchange; the Api forwards it to the hub.
+
+The storefront refetches its product list on each event (at most once per 300 ms burst) and once after reconnecting, so
+visitors see changes without reloading. The Admin area does not subscribe.
+
+Limitation: run a single Api instance. Several instances would share one RabbitMQ queue and only one of them would broadcast
+each worker change.
+
 ## Seeding sample data
 
 With the Aspire AppHost running, reset the database and load the music-gear catalog (12 products with
