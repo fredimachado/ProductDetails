@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import LoginForm from "./LoginForm";
+import ProductsAdmin from "./ProductsAdmin";
 import { clearSession, loadSession } from "./session";
 
 const tabs = ["Products", "Promotions"];
@@ -63,7 +64,11 @@ export default function AdminApp() {
         ))}
       </nav>
       <section aria-label={activeTab}>
-        <p className="rounded-md bg-surface p-4 text-text-muted">{activeTab} will be available here.</p>
+        {activeTab === "Products" ? (
+          <ProductsAdmin token={session.token} />
+        ) : (
+          <p className="rounded-md bg-surface p-4 text-text-muted">Promotions will be available here.</p>
+        )}
       </section>
     </main>
   );
