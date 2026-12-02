@@ -62,7 +62,7 @@ internal class PromotionRepository : IPromotionRepository
     public async Task EndAsync(string promotionId, DateTimeOffset endDateUtc, CancellationToken cancellationToken)
     {
         await Db.Update<PromotionEntity>()
-            .MatchID(promotionId)
+            .Match(p => p.ID == promotionId && p.EndDateUtc > endDateUtc)
             .Modify(p => p.EndDateUtc, endDateUtc)
             .ExecuteAsync(cancellationToken);
     }

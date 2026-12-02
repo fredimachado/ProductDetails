@@ -15,13 +15,14 @@ public class StopPromotionCommandHandlerTests
 
     private readonly FakePromotionRepository _promotions = new();
     private readonly FakeProductRepository _products = new();
+    private readonly FakeTimeProvider _timeProvider = new(Now);
     private readonly StopPromotionCommandHandler _handler;
 
     public StopPromotionCommandHandlerTests()
     {
         _promotions.Add(new Promotion("MG-002", 80m, Now.AddMinutes(-5), OriginalEnd) { PromotionId = "promo-2" }, published: true);
         _promotions.Add(new Promotion("MG-001", 80m, Now.AddMinutes(-5), OriginalEnd) { PromotionId = "promo-1" }, published: true);
-        _handler = new StopPromotionCommandHandler(_promotions, _products, new FakeTimeProvider(Now));
+        _handler = new StopPromotionCommandHandler(_promotions, _products, _timeProvider);
     }
 
     [Fact]
@@ -33,6 +34,19 @@ public class StopPromotionCommandHandlerTests
 
         _promotions.Inserted.Single(p => p.PromotionId == "promo-1").EndDateUtc.Should().Be(Now);
         _promotions.Inserted.Single(p => p.PromotionId == "promo-2").EndDateUtc.Should().Be(OriginalEnd);
+    }
+
+    [Fact]
+    public async Task Handle_StoppedTwice_KeepsTheFirstStopTime()
+    {
+        _products.Add(new Product("MG-001", "name", "description", "image", price: 80m, wasPrice: 100m, promotionId: "promo-1"));
+        var command = new StopPromotionCommand("MG-001");
+
+        await _handler.Handle(command, CancellationToken.None);
+        _timeProvider.Now = Now.AddSeconds(2);
+        await _handler.Handle(command, CancellationToken.None);
+
+        _promotions.Inserted.Single(p => p.PromotionId == "promo-1").EndDateUtc.Should().Be(Now);
     }
 
     [Fact]

@@ -59,8 +59,12 @@ internal sealed class FakePromotionRepository : IPromotionRepository
 
     public Task EndAsync(string promotionId, DateTimeOffset endDateUtc, CancellationToken cancellationToken)
     {
-        var row = _rows.Single(r => r.Promotion.PromotionId == promotionId);
-        row.Promotion = row.Promotion with { EndDateUtc = endDateUtc };
+        var row = _rows.SingleOrDefault(r => r.Promotion.PromotionId == promotionId && r.Promotion.EndDateUtc > endDateUtc);
+        if (row is not null)
+        {
+            row.Promotion = row.Promotion with { EndDateUtc = endDateUtc };
+        }
+
         return Task.CompletedTask;
     }
 
