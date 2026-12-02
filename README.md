@@ -105,3 +105,20 @@ dotnet user-jwts create --audience productdetails-api --audience productdetails-
 ```
 
 This will generate a JWT token that can be used to authenticate to both ProductDetails REST API and Promotion API.
+
+## Seeding sample data
+
+With the Aspire AppHost running, reset the database and load the music-gear catalog (12 products with
+Save, Flash Deal and Best Seller tags):
+
+```powershell
+./scripts/Seed-MusicGear.ps1
+```
+
+The script deletes all products, promotions and tags, then creates products and promotions through the APIs so the
+workers apply sale prices and tags the same way they do in normal operation. Best Seller tags have no API, so they
+are written directly to MongoDB. It creates temporary Admin tokens with `dotnet user-jwts` and removes them when done, restoring the
+`appsettings.Development.json` files that the tool rewrites.
+
+Flash Deals are promotions ending within 2 days, so they expire about 47 hours after seeding. Run the script again to
+restore them. Pass `-ApiUrl` / `-PromotionApiUrl` if the APIs run on different ports.
