@@ -2,6 +2,7 @@ import ProductTile from "./ProductTile";
 import { gql } from "@apollo/client";
 import { useQuery } from "@apollo/client/react";
 import { loadErrorMessages, loadDevMessages } from "@apollo/client/dev";
+import { useProductsChanged } from "./useProductsChanged";
 
 loadDevMessages();
 loadErrorMessages();
@@ -27,9 +28,10 @@ const PRODUCTS_QUERY = gql`
 
 
 const ProductList = () => {
-  const { data, loading, error } = useQuery(PRODUCTS_QUERY);
+  const { data, loading, error, refetch } = useQuery(PRODUCTS_QUERY);
+  useProductsChanged(() => refetch());
 
-  if (loading) return "Loading...";
+  if (loading && !data) return "Loading...";
   if (error) return <pre>{error.message}</pre>
 
   return (
