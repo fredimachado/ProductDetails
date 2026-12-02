@@ -148,8 +148,8 @@ The workers publish `ProductChangedMessage` on the RabbitMQ `product` exchange; 
 The storefront refetches its product list on each event (at most once per 300 ms burst) and once after reconnecting, so
 visitors see changes without reloading. The Admin area does not subscribe.
 
-Limitation: run a single Api instance. Several instances would share one RabbitMQ queue and only one of them would broadcast
-each worker change.
+Limitation: run a single Api instance. Its RabbitMQ queue is exclusive, so a second instance cannot subscribe and its clients
+would miss worker changes.
 
 ## Seeding sample data
 
