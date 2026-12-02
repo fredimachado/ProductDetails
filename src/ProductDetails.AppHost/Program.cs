@@ -22,6 +22,7 @@ builder.AddDotnetProject("productdetails-dbmigration", "../ProductDetails.DbMigr
 var api = builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
     .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb)
+    .WithReferenceWait(rabbitMq)
     .WithEnvironment("ADMIN_PASSWORD", adminPassword)
     .WithEnvironment("ADMIN_JWT_SIGNING_KEY", adminJwtSigningKey);
 
