@@ -81,3 +81,7 @@ export async function removeProductTag(token, stockcode, category) {
 export async function createPromotion(token, promo) {
   return postJson(`${PROMOTION_API_URL}/promotions`, promo, token);
 }
+
+export async function stopPromotion(token, stockcode) {
+  return postJson(`${PROMOTION_API_URL}/promotions/stop`, { stockcode }, token);
+}
