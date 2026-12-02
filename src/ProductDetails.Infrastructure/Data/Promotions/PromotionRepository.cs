@@ -59,6 +59,14 @@ internal class PromotionRepository : IPromotionRepository
             .ExecuteAsync(cancellationToken);
     }
 
+    public async Task EndAsync(string promotionId, DateTimeOffset endDateUtc, CancellationToken cancellationToken)
+    {
+        await Db.Update<PromotionEntity>()
+            .MatchID(promotionId)
+            .Modify(p => p.EndDateUtc, endDateUtc)
+            .ExecuteAsync(cancellationToken);
+    }
+
     public async Task InsertAsync(Promotion promotion, CancellationToken cancellationToken)
     {
         var entity = new PromotionEntity(promotion.Stockcode, promotion.PromotionalPrice, promotion.StartDateUtc, promotion.EndDateUtc);

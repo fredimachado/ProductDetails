@@ -12,5 +12,9 @@ public interface IPromotionRepository
 
     Task SetPublishedDateAsync(string promotionId, CancellationToken cancellationToken);
     Task SetPublishedExpiryAsync(string promotionId, CancellationToken cancellationToken);
+
+    /// <summary>Moves the promotion's end to <paramref name="endDateUtc"/>; the scheduler expires it on its next pass.</summary>
+    Task EndAsync(string promotionId, DateTimeOffset endDateUtc, CancellationToken cancellationToken);
+
     Task InsertAsync(Promotion promotion, CancellationToken cancellationToken);
 }
