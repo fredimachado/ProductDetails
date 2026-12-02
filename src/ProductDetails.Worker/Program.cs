@@ -1,4 +1,6 @@
+using MediatR;
 using ProductDetails.Domain.Messages;
+using ProductDetails.Domain.Messaging;
 using ProductDetails.Domain.Products.Commands;
 using ProductDetails.Infrastructure;
 
@@ -12,18 +14,27 @@ builder.Services.AddInfrastructure(builder.Configuration)
 
 builder.AddRabbitMQClient("rabbitmq");
 
+builder.Services.AddRabbitMqPublisher(builder.Configuration);
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 
 var host = builder.Build();
 
 host.UseMessageSubscriber()
-   .SubscribeAndSend<ProductPromotionMessage>(message => new AddPromotionPriceCommand(
+   .Subscribe<ProductPromotionMessage>(async (services, message) =>
+   {
+       var mediator = services.GetRequiredService<IMediator>();
+       await mediator.Send(new AddPromotionPriceCommand(
            message.PromotionId,
            message.Stockcode,
            message.Price,
-           message.PromotionalPrice))
-   .SubscribeAndSend<ProductPromotionExpiredMessage>(message => new ExpirePromotionPriceCommand(
-           message.PromotionId,
-           message.Stockcode));
+           message.PromotionalPrice));
+       await services.GetRequiredService<IBusPublisher>().Publish(new ProductChangedMessage(message.Stockcode));
+   })
+   .Subscribe<ProductPromotionExpiredMessage>(async (services, message) =>
+   {
+       var mediator = services.GetRequiredService<IMediator>();
+       await mediator.Send(new ExpirePromotionPriceCommand(message.PromotionId, message.Stockcode));
+       await services.GetRequiredService<IBusPublisher>().Publish(new ProductChangedMessage(message.Stockcode));
+   });
 
 host.Run();
