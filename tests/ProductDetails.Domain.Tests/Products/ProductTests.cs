@@ -8,7 +8,6 @@ public class ProductTests
 {
     [Theory]
     [InlineData(100.0, 80.0)]
-    [InlineData(100.0, 9999)]
     [InlineData(200.0, 100.0)]
     public void SetPromotionalPrice_ValidPromotionalPrice_ShouldSetPriceAndWasPrice(decimal price, decimal promotionalPrice)
     {
