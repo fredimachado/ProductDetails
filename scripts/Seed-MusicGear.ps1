@@ -112,7 +112,7 @@ foreach ($promo in $promotions) {
 
 Write-Host 'Adding BestSeller tags...' -ForegroundColor Cyan
 $docs = ($bestSellers | ForEach-Object {
-    "{ Stockcode: `"$_`", Tags: [{ Kind: `"Information`", Category: `"BestSeller`", PromotionId: `"`", IsEnabled: true, Value: null }] }"
+    "{ _id: new ObjectId().toString(), Stockcode: `"$_`", Tags: [{ Kind: `"Information`", Category: `"BestSeller`", PromotionId: `"`", IsEnabled: true, Value: null }] }"
 }) -join ', '
 Invoke-Mongo "db.getSiblingDB(`"ProductDetails`").getCollection(`"ProductTags`").insertMany([$docs]); print(`"  $($bestSellers -join ', ')`");"
 
