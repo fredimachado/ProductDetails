@@ -10,7 +10,7 @@ var rabbitMq = builder.AddRabbitMQ("rabbitmq", port: 55672)
 builder.AddDotnetProject("productdetails-dbmigration", "../ProductDetails.DbMigration/ProductDetails.DbMigration.csproj")
     .WithReferenceWait(mongoDb);
 
-builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
+var api = builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
     .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb);
 
@@ -29,5 +29,10 @@ builder.AddDotnetProject("productdetails-promotion-worker", "../ProductDetails.P
 builder.AddDotnetProject("productdetails-worker", "../ProductDetails.Worker/ProductDetails.Worker.csproj")
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
+
+builder.AddViteApp("productdetails-web", "../productdetails-web")
+    .WithReference(api)
+    .WaitFor(api)
+    .WithEnvironment("VITE_GRAPHQL_URL", ReferenceExpression.Create($"{api.GetEndpoint("http")}/graphql"));
 
 builder.Build().Run();
