@@ -33,9 +33,10 @@ const ProductList = () => {
   if (error) return <pre>{error.message}</pre>
 
   return (
-    <section className="px-4 py-10">
-      <div className="container-xl lg:container m-auto">
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-6 md:grid-cols-4 gap-4">
+    <section className="px-10 pt-8 pb-12">
+      <div className="mx-auto flex max-w-[1440px] flex-col gap-4">
+        <h2 className="text-lg leading-7 font-extrabold tracking-[-0.02em] text-text">Music gear</h2>
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(156px,1fr))] gap-x-4 gap-y-8">
         {data.products.map((product) =>
           <ProductTile key={product.stockcode} product={product} />
         )}

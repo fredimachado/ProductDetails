@@ -1,20 +1,19 @@
 const ProductPrice = ({ price, wasPrice }) => {
-  function getDollarAmount(price) {
-    return parseInt(price);
-  }
-  function getCentAmount(price) {
-    return getPrice(price).split(".")[1];
-  }
-  function getPrice(price) {
-    return price.toFixed(2);
-  }
+  const [dollars, cents] = price.toFixed(2).split(".");
 
   return (
-    <h4 className="pb-1 text-2xl font-extrabold">
-      ${getDollarAmount(price)}
-      <span className="relative -top-2 text-xs">{getCentAmount(price)}</span>
-      {wasPrice && <span className="ml-2 text-xs text-gray-500 font-normal">Was ${getPrice(wasPrice)}</span>}
-    </h4>
+    <div className="flex items-start gap-1.5">
+      <p className="flex items-start text-text" aria-label={`$${price.toFixed(2)}`}>
+        <span className="text-[13px] leading-[18px] font-bold">$</span>
+        <span className="text-price leading-[26px] font-extrabold tracking-[-0.02em]">{dollars}</span>
+        <span className="text-[13px] leading-[18px] font-bold">{cents}</span>
+      </p>
+      {wasPrice && (
+        <s className="pt-1 text-sm leading-[18px] text-text-subtle">
+          <span className="sr-only">Was </span>${wasPrice.toFixed(2)}
+        </s>
+      )}
+    </div>
   )
 }
 

@@ -1,6 +1,38 @@
 @import "tailwindcss";
 @config "../tailwind.config.js";
 
+/* Design tokens: mirror the "Fresh Basket" design system in Paper. Keep names in sync. */
+@theme {
+  --font-sans: "Figtree", sans-serif;
+
+  --color-bg: #ffffff;
+  --color-surface: #f6f7f8;
+  --color-border: #e8e9eb;
+  --color-text: #1f1f1f;
+  --color-text-muted: #545454;
+  --color-text-subtle: #757575;
+  --color-primary: #108910;
+  --color-primary-hover: #0a6e0a;
+  --color-on-primary: #ffffff;
+  --color-deal: #fbe34b;
+  --color-on-deal: #1f1f1f;
+
+  --color-tag-flash: #d92d20;
+  --color-tag-bestseller: #4f46e5;
+  --color-tag-new: #0b6bcb;
+  --color-tag-clearance: #b54708;
+  --color-on-tag: #ffffff;
+
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 20px;
+  --text-price: 24px;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+}
+
 html {
-  @apply text-gray-800;
+  @apply bg-bg font-sans text-text;
 }

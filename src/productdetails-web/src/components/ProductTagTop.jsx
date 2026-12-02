@@ -1,13 +1,12 @@
+import { FLAG_COLORS } from "./productTags";
+
+// Flag slot: solid pill in the top-right corner of the image.
 const ProductTagTop = ({ tag }) => {
-  function getTagColor(tag) {
-    const colors = {
-      'BestSeller': 'bg-indigo-600',
-      'FlashDeal': 'bg-red-600',
-    }
-    return colors[tag.category];
-  }
   return (
-    <span className={`${getTagColor(tag)} p-2 rounded-xs text-xs text-white font-bold`}>{tag.text}</span>
-  )}
+    <span className={`${FLAG_COLORS[tag.category]} flex h-[22px] items-center rounded-sm px-2 text-xs font-extrabold tracking-[0.02em] text-on-tag`}>
+      {tag.text}
+    </span>
+  )
+}
 
 export default ProductTagTop
