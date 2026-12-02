@@ -1,0 +1,205 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1560" height="820" viewBox="0 0 1560 820" font-family="Inter, 'Segoe UI', system-ui, -apple-system, Helvetica, Arial, sans-serif">
+  <title>Product Details service flow</title>
+  <desc>How a promotion travels from the Admin page through the APIs, MongoDB, RabbitMQ and the workers to every storefront.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1120"/>
+      <stop offset="1" stop-color="#151b2e"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1c2438"/>
+      <stop offset="1" stop-color="#161d2e"/>
+    </linearGradient>
+    <linearGradient id="mongoBody" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#123326"/>
+      <stop offset="0.5" stop-color="#18402f"/>
+      <stop offset="1" stop-color="#123326"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#000" flood-opacity="0.35"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="aBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#60a5fa"/></marker>
+    <marker id="aOrange" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#fb923c"/></marker>
+    <marker id="aPink" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f472b6"/></marker>
+    <marker id="aSlate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8391a7"/></marker>
+  </defs>
+
+  <rect width="1560" height="820" rx="24" fill="url(#bg)"/>
+
+  <!-- Title -->
+  <text x="40" y="48" font-size="26" font-weight="700" fill="#f1f5f9">Product Details <tspan fill="#64748b" font-weight="400">·</tspan> service flow</text>
+  <text x="40" y="74" font-size="14" fill="#94a3b8">How a promotion travels from the Admin page to every open storefront</text>
+
+  <!-- Aspire AppHost frame -->
+  <rect x="318" y="100" width="1222" height="495" rx="20" fill="#ffffff" fill-opacity="0.015" stroke="#334155" stroke-dasharray="6 6"/>
+  <rect x="338" y="89" width="318" height="22" rx="11" fill="#1e293b" stroke="#475569"/>
+  <text x="352" y="104" font-size="11" font-weight="700" letter-spacing="1.2" fill="#a5b4fc">ASPIRE APPHOST</text>
+  <text x="466" y="104" font-size="11" fill="#94a3b8">runs and wires every service</text>
+
+  <!-- ============ Edges (drawn under nodes) ============ -->
+  <g fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <!-- HTTP -->
+    <path d="M260 200 H334" stroke="#60a5fa" marker-end="url(#aBlue)"/>
+    <path d="M260 232 H300 V480 H334" stroke="#60a5fa" marker-end="url(#aBlue)"/>
+    <path d="M260 505 H334" stroke="#60a5fa" marker-end="url(#aBlue)"/>
+    <!-- SignalR -->
+    <path d="M340 545 H266" stroke="#f472b6" stroke-dasharray="7 5" marker-end="url(#aPink)"/>
+    <!-- MongoDB -->
+    <path d="M520 250 V340 H684" stroke="#8391a7" stroke-dasharray="4 5" marker-end="url(#aSlate)"/>
+    <path d="M570 454 V400 H684" stroke="#8391a7" stroke-dasharray="4 5" marker-start="url(#aSlate)" marker-end="url(#aSlate)"/>
+    <path d="M780 254 V290" stroke="#8391a7" stroke-dasharray="4 5" marker-start="url(#aSlate)" marker-end="url(#aSlate)"/>
+    <path d="M960 335 H876" stroke="#8391a7" stroke-dasharray="4 5" marker-end="url(#aSlate)"/>
+    <path d="M1220 390 H876" stroke="#8391a7" stroke-dasharray="4 5" marker-end="url(#aSlate)"/>
+    <!-- RabbitMQ events -->
+    <path d="M880 200 H954" stroke="#fb923c" marker-end="url(#aOrange)"/>
+    <path d="M1130 200 H1214" stroke="#fb923c" marker-end="url(#aOrange)"/>
+    <path d="M1370 400 V464" stroke="#fb923c" marker-end="url(#aOrange)"/>
+    <path d="M1265 500 H606" stroke="#fb923c" marker-end="url(#aOrange)"/>
+  </g>
+
+  <!-- Edge labels -->
+  <g font-size="11" fill="#94a3b8">
+    <text x="300" y="525" text-anchor="middle">GraphQL</text>
+    <text x="300" y="565" text-anchor="middle">SignalR</text>
+    <text x="308" y="365" transform="rotate(90 308 365)" text-anchor="middle">product &amp; tag edits</text>
+    <text x="792" y="276">polls</text>
+    <text x="1045" y="410" text-anchor="middle">prices &amp; tags</text>
+    <text x="1045" y="490" text-anchor="middle" fill="#fdba74">product changed</text>
+    <text x="1175" y="186" text-anchor="middle" fill="#fdba74">started / expired</text>
+  </g>
+
+  <!-- ============ Nodes ============ -->
+  <!-- Web app -->
+  <text x="40" y="138" font-size="11" font-weight="700" letter-spacing="1.2" fill="#7dd3fc">WEB APP · REACT 19</text>
+  <g filter="url(#shadow)">
+    <rect x="40" y="150" width="220" height="100" rx="16" fill="url(#card)" stroke="#38bdf8" stroke-opacity="0.7"/>
+    <rect x="40" y="450" width="220" height="120" rx="16" fill="url(#card)" stroke="#38bdf8" stroke-opacity="0.7"/>
+  </g>
+  <rect x="40" y="166" width="4" height="68" rx="2" fill="#38bdf8"/>
+  <text x="60" y="190" font-size="17" font-weight="700" fill="#f1f5f9">Admin</text>
+  <text x="60" y="214" font-size="13" fill="#94a3b8">Products, tags, promotions</text>
+  <text x="60" y="234" font-size="13" fill="#64748b">/admin</text>
+  <rect x="40" y="466" width="4" height="88" rx="2" fill="#38bdf8"/>
+  <text x="60" y="490" font-size="17" font-weight="700" fill="#f1f5f9">Storefront</text>
+  <text x="60" y="514" font-size="13" fill="#94a3b8">Product grid, live prices</text>
+  <text x="60" y="536" font-size="13" fill="#64748b">Apollo + SignalR client</text>
+
+  <!-- APIs -->
+  <g filter="url(#shadow)">
+    <rect x="340" y="150" width="260" height="100" rx="16" fill="url(#card)" stroke="#818cf8" stroke-opacity="0.7"/>
+    <rect x="340" y="450" width="260" height="120" rx="16" fill="url(#card)" stroke="#818cf8" stroke-opacity="0.7"/>
+  </g>
+  <rect x="340" y="166" width="4" height="68" rx="2" fill="#818cf8"/>
+  <rect x="540" y="162" width="46" height="20" rx="10" fill="#818cf8" fill-opacity="0.15"/>
+  <text x="563" y="176" font-size="10" font-weight="700" letter-spacing="1" fill="#a5b4fc" text-anchor="middle">API</text>
+  <text x="360" y="190" font-size="17" font-weight="700" fill="#f1f5f9">Promotion.Api</text>
+  <text x="360" y="214" font-size="13" fill="#94a3b8">REST · create &amp; stop promotions</text>
+  <text x="360" y="234" font-size="13" fill="#64748b">:5110</text>
+  <rect x="340" y="466" width="4" height="88" rx="2" fill="#818cf8"/>
+  <rect x="540" y="462" width="46" height="20" rx="10" fill="#818cf8" fill-opacity="0.15"/>
+  <text x="563" y="476" font-size="10" font-weight="700" letter-spacing="1" fill="#a5b4fc" text-anchor="middle">API</text>
+  <text x="360" y="490" font-size="17" font-weight="700" fill="#f1f5f9">ProductDetails.Api</text>
+  <text x="360" y="514" font-size="13" fill="#94a3b8">GraphQL · product &amp; tag REST</text>
+  <text x="360" y="536" font-size="13" fill="#94a3b8">SignalR hub /hubs/products</text>
+  <text x="360" y="556" font-size="13" fill="#64748b">:5076</text>
+
+  <!-- Promotion.Worker -->
+  <g filter="url(#shadow)">
+    <rect x="680" y="150" width="200" height="100" rx="16" fill="url(#card)" stroke="#2dd4bf" stroke-opacity="0.7"/>
+  </g>
+  <rect x="680" y="166" width="4" height="68" rx="2" fill="#2dd4bf"/>
+  <text x="700" y="190" font-size="17" font-weight="700" fill="#f1f5f9">Promotion.Worker</text>
+  <text x="700" y="214" font-size="13" fill="#94a3b8">Checks promotions</text>
+  <text x="700" y="234" font-size="13" fill="#64748b">every 10 s</text>
+
+  <!-- MongoDB -->
+  <g filter="url(#shadow)">
+    <path d="M690 310 V420 A90 14 0 0 0 870 420 V310" fill="url(#mongoBody)" stroke="#22c55e" stroke-opacity="0.7"/>
+    <ellipse cx="780" cy="310" rx="90" ry="14" fill="#1d4d38" stroke="#22c55e" stroke-opacity="0.7"/>
+  </g>
+  <text x="780" y="362" font-size="17" font-weight="700" fill="#f1f5f9" text-anchor="middle">MongoDB</text>
+  <text x="780" y="384" font-size="11" fill="#86efac" text-anchor="middle">Products · Tags · Promotions</text>
+
+  <!-- DbMigration -->
+  <rect x="960" y="300" width="170" height="70" rx="14" fill="url(#card)" stroke="#64748b" stroke-opacity="0.8" stroke-dasharray="3 3"/>
+  <text x="978" y="330" font-size="15" font-weight="700" fill="#e2e8f0">DbMigration</text>
+  <text x="978" y="352" font-size="12" fill="#94a3b8">Creates indexes, exits</text>
+
+  <!-- RabbitMQ exchanges -->
+  <g filter="url(#shadow)">
+    <rect x="960" y="170" width="170" height="60" rx="30" fill="#2a1a0e" stroke="#fb923c"/>
+    <rect x="1265" y="470" width="210" height="60" rx="30" fill="#2a1a0e" stroke="#fb923c"/>
+  </g>
+  <text x="1045" y="198" font-size="16" font-weight="700" fill="#fed7aa" text-anchor="middle">promotion</text>
+  <text x="1045" y="216" font-size="11" fill="#fdba74" fill-opacity="0.8" text-anchor="middle">RabbitMQ exchange</text>
+  <text x="1370" y="498" font-size="16" font-weight="700" fill="#fed7aa" text-anchor="middle">product</text>
+  <text x="1370" y="516" font-size="11" fill="#fdba74" fill-opacity="0.8" text-anchor="middle">RabbitMQ exchange</text>
+
+  <!-- Product workers -->
+  <rect x="1220" y="120" width="300" height="280" rx="18" fill="#2dd4bf" fill-opacity="0.04" stroke="#2dd4bf" stroke-opacity="0.45" stroke-dasharray="5 5"/>
+  <text x="1240" y="146" font-size="11" font-weight="700" letter-spacing="1.2" fill="#5eead4">PRODUCT WORKERS · ONE QUEUE EACH</text>
+  <g filter="url(#shadow)">
+    <rect x="1240" y="160" width="260" height="95" rx="14" fill="url(#card)" stroke="#2dd4bf" stroke-opacity="0.7"/>
+    <rect x="1240" y="280" width="260" height="95" rx="14" fill="url(#card)" stroke="#2dd4bf" stroke-opacity="0.7"/>
+  </g>
+  <rect x="1240" y="176" width="4" height="63" rx="2" fill="#2dd4bf"/>
+  <text x="1260" y="200" font-size="17" font-weight="700" fill="#f1f5f9">ProductDetails.Worker</text>
+  <text x="1260" y="224" font-size="13" fill="#94a3b8">Sets or restores sale prices</text>
+  <rect x="1240" y="296" width="4" height="63" rx="2" fill="#2dd4bf"/>
+  <text x="1260" y="320" font-size="17" font-weight="700" fill="#f1f5f9">Tagging.Worker</text>
+  <text x="1260" y="344" font-size="13" fill="#94a3b8">Adds or removes Save and</text>
+  <text x="1260" y="362" font-size="13" fill="#94a3b8">Flash Deal tags</text>
+
+  <!-- Step badges -->
+  <g font-size="12" font-weight="700" text-anchor="middle" fill="#0b1120">
+    <circle cx="297" cy="200" r="12" fill="#60a5fa"/><text x="297" y="204">1</text>
+    <circle cx="520" cy="295" r="12" fill="#cbd5e1"/><text x="520" y="299">2</text>
+    <circle cx="917" cy="200" r="12" fill="#fb923c"/><text x="917" y="204">3</text>
+    <circle cx="1172" cy="214" r="12" fill="#fb923c"/><text x="1172" y="218">4</text>
+    <circle cx="1370" cy="433" r="12" fill="#fb923c"/><text x="1370" y="437">5</text>
+    <circle cx="920" cy="500" r="12" fill="#fb923c"/><text x="920" y="504">6</text>
+    <circle cx="300" cy="582" r="12" fill="#f472b6"/><text x="300" y="586">7</text>
+  </g>
+
+  <!-- ============ Steps ============ -->
+  <line x1="40" y1="622" x2="1520" y2="622" stroke="#1e293b"/>
+  <text x="40" y="652" font-size="11" font-weight="700" letter-spacing="1.2" fill="#64748b">THE PROMOTION FLOW</text>
+  <g font-size="14" fill="#cbd5e1">
+    <g font-size="12" font-weight="700" text-anchor="middle" fill="#0b1120">
+      <circle cx="52" cy="681" r="11" fill="#60a5fa"/><text x="52" y="685">1</text>
+      <circle cx="52" cy="715" r="11" fill="#cbd5e1"/><text x="52" y="719">2</text>
+      <circle cx="52" cy="749" r="11" fill="#fb923c"/><text x="52" y="753">3</text>
+      <circle cx="52" cy="783" r="11" fill="#fb923c"/><text x="52" y="787">4</text>
+      <circle cx="582" cy="681" r="11" fill="#fb923c"/><text x="582" y="685">5</text>
+      <circle cx="582" cy="715" r="11" fill="#fb923c"/><text x="582" y="719">6</text>
+      <circle cx="582" cy="749" r="11" fill="#f472b6"/><text x="582" y="753">7</text>
+    </g>
+    <text x="74" y="686">An admin creates a promotion, or presses Stop to end it now</text>
+    <text x="74" y="720">Promotion.Api saves it in MongoDB; nothing else happens yet</text>
+    <text x="74" y="754">Promotion.Worker finds started or ended promotions, publishes an event</text>
+    <text x="74" y="788">Each product worker gets its own copy: one sets prices, one sets tags</text>
+    <text x="604" y="686">Both workers publish “product changed”</text>
+    <text x="604" y="720">ProductDetails.Api pushes ProductsChanged over SignalR</text>
+    <text x="604" y="754">Every open storefront refetches through GraphQL, no reload</text>
+  </g>
+
+  <!-- Legend -->
+  <rect x="1130" y="640" width="390" height="152" rx="14" fill="#111827" stroke="#1f2937"/>
+  <text x="1150" y="666" font-size="11" font-weight="700" letter-spacing="1.2" fill="#64748b">LEGEND</text>
+  <g stroke-width="2.2" fill="none">
+    <path d="M1150 690 H1196" stroke="#60a5fa" marker-end="url(#aBlue)"/>
+    <path d="M1150 718 H1196" stroke="#fb923c" marker-end="url(#aOrange)"/>
+    <path d="M1150 746 H1196" stroke="#f472b6" stroke-dasharray="7 5" marker-end="url(#aPink)"/>
+    <path d="M1150 774 H1196" stroke="#8391a7" stroke-dasharray="4 5" marker-end="url(#aSlate)"/>
+  </g>
+  <g font-size="13" fill="#cbd5e1">
+    <text x="1212" y="694">HTTP request (GraphQL or REST)</text>
+    <text x="1212" y="722">RabbitMQ event</text>
+    <text x="1212" y="750">SignalR push to the browser</text>
+    <text x="1212" y="778">MongoDB read / write</text>
+  </g>
+</svg>

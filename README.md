@@ -34,32 +34,7 @@ The storefront and the Admin area after running the seed script (`scripts/Seed-M
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    web["Web app<br/>React + Apollo"]
-    api["ProductDetails.Api<br/>GraphQL, product REST, SignalR hub"]
-    papi["Promotion.Api<br/>promotion REST"]
-    pworker["Promotion.Worker<br/>scheduler"]
-    worker["ProductDetails.Worker<br/>prices"]
-    tworker["Tagging.Worker<br/>tags"]
-    mongo[("MongoDB")]
-    rabbit{{"RabbitMQ<br/>promotion / product exchanges"}}
-
-    web -- "GraphQL reads, REST writes" --> api
-    web -- "REST writes" --> papi
-    api -- "ProductsChanged (SignalR)" --> web
-    api --- mongo
-    papi --- mongo
-    pworker -- "polls promotions" --> mongo
-    pworker -- "promotion started / expired" --> rabbit
-    rabbit --> worker
-    rabbit --> tworker
-    worker --- mongo
-    tworker --- mongo
-    worker -- "product changed" --> rabbit
-    tworker -- "product changed" --> rabbit
-    rabbit -- "product changed" --> api
-```
+![How the services talk to each other: the web app, the two APIs, the workers, RabbitMQ and MongoDB](docs/images/service-flow.svg)
 
 ### How a promotion flows through the system
 
