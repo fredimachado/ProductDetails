@@ -70,6 +70,14 @@ export async function updateProduct(token, product) {
   return postJson(`${API_URL}/products/update`, product, token);
 }
 
+export async function assignProductTag(token, stockcode, category) {
+  return postJson(`${API_URL}/products/tags/assign`, { stockcode, category }, token);
+}
+
+export async function removeProductTag(token, stockcode, category) {
+  return postJson(`${API_URL}/products/tags/remove`, { stockcode, category }, token);
+}
+
 export async function createPromotion(token, promo) {
   return postJson(`${PROMOTION_API_URL}/promotions`, promo, token);
 }
