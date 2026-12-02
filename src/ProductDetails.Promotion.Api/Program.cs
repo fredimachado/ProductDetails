@@ -12,6 +12,8 @@ builder.Services.AddInfrastructure(builder.Configuration)
                 .AddRepositories()
                 .AddMediatR<CreatePromotionCommand>();
 
+builder.Services.AddSingleton(TimeProvider.System);
+
 builder.Services.AddAdminAuth(builder.Configuration)
                 .AddAllowAllCors();
 

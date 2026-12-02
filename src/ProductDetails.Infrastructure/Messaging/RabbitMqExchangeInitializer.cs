@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
@@ -10,11 +10,7 @@ internal sealed class RabbitMqExchangeInitializer(IConnection connection, IOptio
     {
         await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
 
-        await channel.ExchangeDeclareAsync(exchange: ExchangeNameProvider.Get(options.Value.ExchangeName),
-                                           type: ExchangeType.Topic,
-                                           durable: true,
-                                           autoDelete: false,
-                                           cancellationToken: cancellationToken);
+        await RabbitMqHelper.DeclareExchangeAsync(channel, ExchangeNameProvider.Get(options.Value.ExchangeName), cancellationToken);
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;

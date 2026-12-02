@@ -1,4 +1,4 @@
-﻿using MongoDB.Entities;
+using MongoDB.Entities;
 using ProductDetails.Domain.Promotions;
 
 namespace ProductDetails.Infrastructure.Data.Promotions;
@@ -18,7 +18,8 @@ internal class PromotionRepository : IPromotionRepository
             })
             .ExecuteFirstAsync(cancellationToken);
 
-    public async Task<IEnumerable<Promotion>> GetPendingPromotionsAsync(CancellationToken cancellationToken)
+    // Time rules (has it started, has it ended) live in Promotion and PromotionScheduler, not in these queries.
+    public async Task<IEnumerable<Promotion>> GetUnpublishedPromotionsAsync(CancellationToken cancellationToken)
     {
         return await Db.Find<PromotionEntity, Promotion>()
             .Match(p => p.PublishedDateUtc == null)
@@ -30,10 +31,10 @@ internal class PromotionRepository : IPromotionRepository
             .ExecuteAsync(cancellationToken);
     }
 
-    public async Task<IEnumerable<Promotion>> GetExpiredPromotionsAsync(CancellationToken cancellationToken)
+    public async Task<IEnumerable<Promotion>> GetAppliedPromotionsAsync(CancellationToken cancellationToken)
     {
         return await Db.Find<PromotionEntity, Promotion>()
-            .Match(p => p.PublishedExpiry == null && p.EndDateUtc <= DateTimeOffset.UtcNow)
+            .Match(p => p.PublishedDateUtc != null && p.PublishedExpiry == null)
             .Sort(p => p.EndDateUtc, Order.Ascending)
             .Project(p => new Promotion(p.Stockcode, p.PromotionalPrice, p.StartDateUtc, p.EndDateUtc)
             {

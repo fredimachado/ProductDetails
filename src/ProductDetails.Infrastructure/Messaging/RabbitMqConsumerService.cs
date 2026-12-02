@@ -1,4 +1,4 @@
-﻿using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -67,6 +67,7 @@ internal class RabbitMqConsumerService(
         _logger.LogInformation("Added the channel: {ChannelNumber} for exchange '{Exchange}', queue '{Queue}', routingKey '{RoutingKey}'.",
             channel.ChannelNumber, exchange, queue, routingKey);
 
+        await RabbitMqHelper.DeclareExchangeAsync(channel, exchange, cancellationToken);
         await channel.QueueDeclareAsync(queue, cancellationToken: cancellationToken);
 
         await channel.QueueBindAsync(queue, exchange, routingKey, cancellationToken: cancellationToken);
