@@ -130,7 +130,7 @@ to make the site read-only again.
 Open `/admin` on the web app and log in with the password set in the AppHost user secrets
 (`Parameters:admin-password`).
 
-- **Products** lists the catalog and lets you add products or edit their details and regular prices.
+- **Products** lists the catalog and lets you add products or edit their details and regular prices. It also assigns and removes the New, Best Seller and Clearance tags; Save and Flash Deal come from promotions.
 - **Promotions** creates promotions and shows which products are on sale based on their current prices. Use
   **Refresh** to see the sale price after the worker applies it.
 
