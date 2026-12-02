@@ -103,19 +103,48 @@ public class ProductTests
     {
         var product = new Product("stockcode", "name", "description", "image", price: 100m, wasPrice);
 
-        var result = product.DisablePromotionalPrice;
+        var result = () => product.DisablePromotionalPrice("promotionId");
 
         result.Should().Throw<InvalidWasPriceException>();
     }
 
     [Fact]
-    public void DisablePromotionalPrice_WhenWasPriceIsValid_ShouldSetPriceAndWasPriceToNull()
+    public void DisablePromotionalPrice_LegacySaleWithoutPromotionId_Reverts()
     {
         var product = new Product("stockcode", "name", "description", "image", price: 80m, wasPrice: 100m);
 
-        product.DisablePromotionalPrice();
+        product.DisablePromotionalPrice("promotionId").Should().BeTrue();
 
         product.Price.Should().Be(100m);
         product.WasPrice.Should().BeNull();
+    }
+
+    [Fact]
+    public void SetPromotionalPrice_RecordsThePromotion_AndOnlyThatPromotionReverts()
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 100m);
+
+        product.SetPromotionalPrice(80m, "promo-A");
+        product.PromotionId.Should().Be("promo-A");
+
+        product.DisablePromotionalPrice("promo-B").Should().BeFalse();
+        product.Price.Should().Be(80m);
+        product.WasPrice.Should().Be(100m);
+        product.PromotionId.Should().Be("promo-A");
+
+        product.DisablePromotionalPrice("promo-A").Should().BeTrue();
+        product.Price.Should().Be(100m);
+        product.WasPrice.Should().BeNull();
+        product.PromotionId.Should().BeNull();
+    }
+
+    [Fact]
+    public void Revise_WhenOnPromotion_KeepsThePromotionId()
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 80m, wasPrice: 100m, promotionId: "promo-A");
+
+        var revised = product.Revise("new name", "new description", "new image", regularPrice: 120m);
+
+        revised.PromotionId.Should().Be("promo-A");
     }
 }

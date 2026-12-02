@@ -44,6 +44,15 @@ public sealed class PromotionScheduler(
                 continue;
             }
 
+            // Wait while another sale is running (usually the previous promotion's expiry is still being processed).
+            // Publishing now would reach the tagging worker even though the product worker refuses to stack the sale.
+            if (product.WasPrice is not null)
+            {
+                logger.LogInformation("Promotion {PromotionId} waits: product {Stockcode} is still on sale (promotion {AppliedPromotionId})",
+                    promotion.PromotionId, promotion.Stockcode, product.PromotionId);
+                continue;
+            }
+
             logger.LogInformation("Publishing promotion: {@Promotion}", promotion);
 
             await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);

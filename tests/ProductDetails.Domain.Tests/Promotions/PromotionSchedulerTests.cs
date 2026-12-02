@@ -62,6 +62,25 @@ public class PromotionSchedulerTests
     }
 
     [Fact]
+    public async Task RunAsync_ProductStillOnSale_WaitsUntilTheSaleIsOver()
+    {
+        // Back-to-back promotions: the previous one's expiry is published but not yet processed by the product worker.
+        _products.Add(new Product("MG-001", "name", "description", "image", price: 80m, wasPrice: 100m, promotionId: "promo-old"));
+        var promotion = _promotions.Add(new Promotion("MG-001", 70m, Now.AddMinutes(-1), Now.AddDays(1)));
+
+        await _scheduler.RunAsync(Now, CancellationToken.None);
+
+        _publisher.Published.Should().BeEmpty();
+        _promotions.IsPublished(promotion.PromotionId!).Should().BeFalse();
+
+        _products.Add(new Product("MG-001", "name", "description", "image", price: 100m));
+        await _scheduler.RunAsync(Now.AddSeconds(10), CancellationToken.None);
+
+        _publisher.Published.Should().ContainSingle().Which.Should().BeOfType<ProductPromotionMessage>();
+        _promotions.IsPublished(promotion.PromotionId!).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task RunAsync_PromotionThatEndedBeforeItWasApplied_IsNeverAppliedOrReverted()
     {
         var promotion = _promotions.Add(new Promotion("MG-001", 80m, Now.AddMinutes(-10), Now.AddMinutes(-1)));

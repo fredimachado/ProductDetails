@@ -1,11 +1,12 @@
-﻿using MediatR;
+using MediatR;
+using Microsoft.Extensions.Logging;
 using ProductDetails.Domain.Exceptions;
 
 namespace ProductDetails.Domain.Products.Commands;
 
 public sealed record ExpirePromotionPriceCommand(string PromotionId, string Stockcode) : IRequest;
 
-internal sealed class ExpirePromotionPriceCommandHandler(IProductRepository productRepository) : IRequestHandler<ExpirePromotionPriceCommand>
+internal sealed class ExpirePromotionPriceCommandHandler(IProductRepository productRepository, ILogger<ExpirePromotionPriceCommandHandler> logger) : IRequestHandler<ExpirePromotionPriceCommand>
 {
     private readonly IProductRepository _productRepository = productRepository;
 
@@ -14,7 +15,12 @@ internal sealed class ExpirePromotionPriceCommandHandler(IProductRepository prod
         var product = await _productRepository.GetByStockcodeAsync(request.Stockcode, cancellationToken)
             ?? throw new ProductNotFoundException(request.Stockcode);
 
-        product.DisablePromotionalPrice();
+        if (!product.DisablePromotionalPrice(request.PromotionId))
+        {
+            logger.LogWarning("Promotion {PromotionId} expired but product {Stockcode} is on promotion {AppliedPromotionId}; leaving its price as it is.",
+                request.PromotionId, request.Stockcode, product.PromotionId);
+            return;
+        }
 
         await _productRepository.UpdateAsync(product, cancellationToken);
     }
