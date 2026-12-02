@@ -148,8 +148,8 @@ Save, Flash Deal and Best Seller tags):
 ```
 
 The script deletes all products, promotions and tags, then creates products and promotions through the APIs so the
-workers apply sale prices and tags the same way they do in normal operation. Best Seller tags have no API, so they
-are written directly to MongoDB. It logs in with the admin password first (`-AdminPassword`, or the `ADMIN_PASSWORD`
+workers apply sale prices and tags the same way they do in normal operation. The seed still writes the Best Seller
+tags directly to MongoDB. It logs in with the admin password first (`-AdminPassword`, or the `ADMIN_PASSWORD`
 environment variable), so a wrong password stops it before any data is deleted.
 
 Flash Deals are promotions ending within 2 days, so they expire about 47 hours after seeding. Run the script again to
