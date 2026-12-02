@@ -102,6 +102,5 @@ public static class ServiceCollectionExtensions
 
         // The initializer runs as a hosted service, so register it before anything that uses the database.
         services.AddHostedService(_ => new MongoDbInitializer(mongoClientSettings));
-        services.AddSingleton(_ => DB.Default);
     }
 }
