@@ -2,7 +2,8 @@ import { gql } from "@apollo/client";
 import { useQuery } from "@apollo/client/react";
 import { useState } from "react";
 import ProductForm from "./ProductForm";
-import { insertProduct, updateProduct } from "./adminApi";
+import ProductTagsCell from "./ProductTagsCell";
+import { assignProductTag, insertProduct, removeProductTag, updateProduct } from "./adminApi";
 
 const PRODUCTS_QUERY = gql`
   query AdminProducts {
@@ -13,6 +14,10 @@ const PRODUCTS_QUERY = gql`
       image
       price
       wasPrice
+      tags {
+        category
+        text
+      }
     }
   }
 `;
@@ -20,6 +25,8 @@ const PRODUCTS_QUERY = gql`
 export default function ProductsAdmin({ token }) {
   const { data, loading, error, refetch } = useQuery(PRODUCTS_QUERY, { fetchPolicy: "network-only" });
   const [editor, setEditor] = useState(null);
+  const [tagPending, setTagPending] = useState(false);
+  const [tagError, setTagError] = useState(null);
   const products = data?.products ?? [];
 
   async function saveProduct(product) {
@@ -36,6 +43,19 @@ export default function ProductsAdmin({ token }) {
       await refetch();
     } finally {
       setEditor(null);
+    }
+  }
+
+  async function changeTag(apiCall, stockcode, category) {
+    setTagError(null);
+    setTagPending(true);
+    try {
+      await apiCall(token, stockcode, category);
+      await refetch();
+    } catch (err) {
+      setTagError(err.message);
+    } finally {
+      setTagPending(false);
     }
   }
 
@@ -56,6 +76,7 @@ export default function ProductsAdmin({ token }) {
         <ProductForm product={editor.product} onSave={saveProduct} onCancel={() => setEditor(null)} />
       )}
       {error && <p role="alert">{error.message}</p>}
+      {tagError && <p role="alert">{tagError}</p>}
       {loading && !data && <p role="status" className="text-text-muted">Loading products…</p>}
       {data && (
         <div className="overflow-x-auto rounded-md border border-border">
@@ -67,6 +88,7 @@ export default function ProductsAdmin({ token }) {
                 <th scope="col" className="px-3 py-2">Name</th>
                 <th scope="col" className="px-3 py-2 text-right">Price</th>
                 <th scope="col" className="px-3 py-2 text-right">Was price</th>
+                <th scope="col" className="px-3 py-2">Tags</th>
                 <th scope="col" className="px-3 py-2 text-right">Actions</th>
               </tr>
             </thead>
@@ -85,6 +107,14 @@ export default function ProductsAdmin({ token }) {
                   <td className="px-3 py-2 text-right tabular-nums">${product.price.toFixed(2)}</td>
                   <td className="px-3 py-2 text-right text-text-muted tabular-nums">
                     {product.wasPrice == null ? "—" : `$${product.wasPrice.toFixed(2)}`}
+                  </td>
+                  <td className="px-3 py-2">
+                    <ProductTagsCell
+                      product={product}
+                      disabled={tagPending || editor !== null}
+                      onAssign={(category) => changeTag(assignProductTag, product.stockcode, category)}
+                      onRemove={(category) => changeTag(removeProductTag, product.stockcode, category)}
+                    />
                   </td>
                   <td className="px-3 py-2 text-right">
                     <button

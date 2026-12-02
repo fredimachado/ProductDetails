@@ -11,7 +11,7 @@
       3. Inserts the products through the Products API at their full price.
       4. Creates promotions through the Promotion API. The promotion and tagging workers then set the
          sale price, wasPrice and the Save / FlashDeal tags.
-      5. Adds the BestSeller tags directly in MongoDB (no API or worker creates them).
+      5. Adds the BestSeller tags directly in MongoDB.
       6. Waits until every promotion has been applied.
 
     Flash deals are promotions ending in under 2 days, so they expire ~47 hours after seeding.
@@ -112,7 +112,7 @@ foreach ($promo in $promotions) {
 
 Write-Host 'Adding BestSeller tags...' -ForegroundColor Cyan
 $docs = ($bestSellers | ForEach-Object {
-    "{ Stockcode: `"$_`", Tags: [{ Kind: `"Information`", Category: `"BestSeller`", PromotionId: `"`", IsEnabled: true, Value: null }] }"
+    "{ _id: new ObjectId().toString(), Stockcode: `"$_`", Tags: [{ Kind: `"Information`", Category: `"BestSeller`", PromotionId: `"`", IsEnabled: true, Value: null }] }"
 }) -join ', '
 Invoke-Mongo "db.getSiblingDB(`"ProductDetails`").getCollection(`"ProductTags`").insertMany([$docs]); print(`"  $($bestSellers -join ', ')`");"
 
