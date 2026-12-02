@@ -1,9 +1,11 @@
 using System.Net.Http.Headers;
+using FastEndpoints;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using ProductDetails.Api.Auth.Login;
 using ProductDetails.Infrastructure.Auth;
 
 namespace ProductDetails.Api.Tests.Auth;
@@ -45,6 +47,23 @@ internal static class TestHosts
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapGet("/admin-only", () => "ok").RequireAuthorization(AuthConstants.AdminPolicy);
+
+        await app.StartAsync();
+        return app;
+    }
+
+    // The real login endpoint, validator and rate limiter, without the other endpoints (and MongoDB).
+    public static async Task<WebApplication> StartLoginHostAsync(IConfiguration config, TimeProvider clock)
+    {
+        var builder = CreateBuilder(config, clock);
+        builder.Services.AddLoginRateLimit();
+        builder.Services.AddFastEndpoints(o => o.Filter = t => t.Namespace == typeof(Endpoint).Namespace);
+
+        var app = builder.Build();
+        app.UseRateLimiter();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.UseFastEndpoints();
 
         await app.StartAsync();
         return app;

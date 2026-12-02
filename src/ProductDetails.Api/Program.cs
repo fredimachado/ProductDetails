@@ -1,5 +1,6 @@
 using FastEndpoints;
 using FastEndpoints.Swagger;
+using ProductDetails.Api.Auth.Login;
 using ProductDetails.Api.GraphQL;
 using ProductDetails.Infrastructure;
 using ProductDetails.Infrastructure.Auth;
@@ -13,6 +14,7 @@ builder.Services.AddProductDetailsGraphQL()
                 .AddRepositories();
 
 builder.Services.AddAdminAuth(builder.Configuration)
+                .AddLoginRateLimit()
                 .AddAllowAllCors();
 
 builder.Services.AddFastEndpoints()
@@ -30,6 +32,7 @@ app.MapGet("/healthz", () => "Ok")
    .ExcludeFromDescription();
 
 app.UseSwaggerGen()
+   .UseRateLimiter()
    .UseAuthentication()
    .UseAuthorization()
    .UseFastEndpoints();
