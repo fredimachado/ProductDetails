@@ -16,6 +16,7 @@
     <Project Path="src/ProductDetails.Tagging.Worker/ProductDetails.Tagging.Worker.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/ProductDetails.Api.Tests/ProductDetails.Api.Tests.csproj" />
     <Project Path="tests/ProductDetails.Domain.Tests/ProductDetails.Domain.Tests.csproj" />
   </Folder>
 </Solution>

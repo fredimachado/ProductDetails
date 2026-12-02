@@ -11,6 +11,7 @@
 
     <PackageReference Include="Aspire.MongoDB.Driver" Version="17.0.0" />
     <PackageReference Include="Aspire.RabbitMQ.Client" Version="17.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
     <PackageReference Include="MongoDB.Entities" Version="26.0.0" />
   </ItemGroup>
 
