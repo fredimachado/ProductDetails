@@ -12,6 +12,6 @@ public class ProductTagsExtensions
     {
         var productTags = await productTagDataLoader.LoadAsync(product.Stockcode, cancellationToken);
 
-        return productTags ?? [];
+        return TagText.WithCurrentSaving(product, productTags ?? []);
     }
 }

@@ -14,6 +14,21 @@ public record Product(string Stockcode, string Name, string Description, string 
     public decimal Price { get; private set; }
     public decimal? WasPrice { get; private set; }
 
+    public Product Revise(string name, string description, string image, decimal regularPrice)
+    {
+        if (WasPrice is null)
+        {
+            return new Product(Stockcode, name, description, image, regularPrice);
+        }
+
+        if (regularPrice <= Price)
+        {
+            throw new InvalidRegularPriceException(Stockcode, regularPrice, Price);
+        }
+
+        return new Product(Stockcode, name, description, image, Price, regularPrice);
+    }
+
     internal void DisablePromotionalPrice()
     {
         if (WasPrice is null || WasPrice.Value <= 0)

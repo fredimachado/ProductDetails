@@ -1,6 +1,5 @@
 using FastEndpoints;
 using FastEndpoints.Swagger;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
 using ProductDetails.Domain.Promotions.Commands;
 using ProductDetails.Infrastructure;
 using ProductDetails.Infrastructure.Auth;
@@ -13,20 +12,17 @@ builder.Services.AddInfrastructure(builder.Configuration)
                 .AddRepositories()
                 .AddMediatR<CreatePromotionCommand>();
 
-builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
-                .AddJwtBearer();
+builder.Services.AddAdminAuth(builder.Configuration)
+                .AddAllowAllCors();
 
 builder.Services.AddFastEndpoints()
-                .AddAuthorization(options =>
-                    options.AddPolicy(
-                        AuthConstants.AdminPolicy,
-                        p => p.RequireRole(AuthConstants.AdminRole)
-                              .RequireClaim(AuthConstants.AdminIdClaim)))
                 .SwaggerDocument();
 
 var app = builder.Build();
 
 app.MapDefaultEndpoints();
+
+app.UseAllowAllCors();
 
 app.MapGet("/healthz", () => "Ok")
    .ExcludeFromDescription();

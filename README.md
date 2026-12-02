@@ -95,16 +95,48 @@ The Api project also exposes REST API endpoints for managing products. Swagger U
 
 ## Security
 
-The REST API is secured using JWT tokens.
+Write endpoints on both REST APIs (`POST /products/insert`, `POST /products/update`, `POST /promotions`) need an
+admin bearer token. GraphQL reads are public.
 
-In local development environment, a token can be generated using the `user-jwt` tool.
-Execute the following command from the ProductDetails.Api project directory:
+Log in with the admin password to get a token valid for one hour on both APIs:
 
 ```bash
-dotnet user-jwts create --audience productdetails-api --audience productdetails-promotion-api --role Admin --claim "AdminId=1""
+curl -X POST http://localhost:5076/auth/login -H "Content-Type: application/json" -d '{"password":"<admin password>"}'
+# {"token":"<jwt>","expiresAtUtc":"..."}
 ```
 
-This will generate a JWT token that can be used to authenticate to both ProductDetails REST API and Promotion API.
+Swagger UI on either API can call the endpoints with that token (Authorize button). After 5 login attempts in a
+minute from one IP address the endpoint answers 429.
+
+Both APIs read two environment variables:
+
+| Variable | Purpose |
+|----------|---------|
+| `ADMIN_PASSWORD` | The admin password. When it is not set, login returns 503 and every admin token is rejected: the site is read-only. |
+| `ADMIN_JWT_SIGNING_KEY` | Key that signs and validates admin tokens, at least 32 bytes. The APIs do not start without it. |
+
+The Aspire AppHost passes both. It generates the signing key on the first run and keeps it in its secret store, so
+tokens survive restarts. No password is committed: set one in the AppHost user secrets, then (re)start the AppHost:
+
+```bash
+dotnet user-secrets set Parameters:admin-password <admin password> --project src/ProductDetails.AppHost
+```
+
+Remove it (`dotnet user-secrets remove Parameters:admin-password --project src/ProductDetails.AppHost`) and restart
+to make the site read-only again.
+
+## Admin area
+
+Open `/admin` on the web app and log in with the password set in the AppHost user secrets
+(`Parameters:admin-password`).
+
+- **Products** lists the catalog and lets you add products or edit their details and regular prices.
+- **Promotions** creates promotions and shows which products are on sale based on their current prices. Use
+  **Refresh** to see the sale price after the worker applies it.
+
+Promotions start immediately. The worker applies new promotions on its next pass even if a future start time was
+specified through the API. The form only offers products at their regular price because a second promotion on a
+sale item could overwrite its regular price.
 
 ## Seeding sample data
 
@@ -112,13 +144,13 @@ With the Aspire AppHost running, reset the database and load the music-gear cata
 Save, Flash Deal and Best Seller tags):
 
 ```powershell
-./scripts/Seed-MusicGear.ps1
+./scripts/Seed-MusicGear.ps1 -AdminPassword <admin password>
 ```
 
 The script deletes all products, promotions and tags, then creates products and promotions through the APIs so the
 workers apply sale prices and tags the same way they do in normal operation. Best Seller tags have no API, so they
-are written directly to MongoDB. It creates temporary Admin tokens with `dotnet user-jwts` and removes them when done, restoring the
-`appsettings.Development.json` files that the tool rewrites.
+are written directly to MongoDB. It logs in with the admin password first (`-AdminPassword`, or the `ADMIN_PASSWORD`
+environment variable), so a wrong password stops it before any data is deleted.
 
 Flash Deals are promotions ending within 2 days, so they expire about 47 hours after seeding. Run the script again to
 restore them. Pass `-ApiUrl` / `-PromotionApiUrl` if the APIs run on different ports.

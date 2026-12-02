@@ -3,10 +3,11 @@
     Resets the ProductDetails database and seeds the music-gear catalog.
 
 .DESCRIPTION
-    Run this while the Aspire AppHost is running (`aspire start`). The script:
+    Run this while the Aspire AppHost is running (`aspire start`) with an admin password set. The script:
 
-      1. Deletes all documents from Products, Promotions and ProductTags (keeps migrations and indexes).
-      2. Creates temporary Admin JWTs with `dotnet user-jwts` (removed again at the end).
+      1. Logs in with the admin password (POST /auth/login). A failed login stops the script before any
+         data is touched.
+      2. Deletes all documents from Products, Promotions and ProductTags (keeps migrations and indexes).
       3. Inserts the products through the Products API at their full price.
       4. Creates promotions through the Promotion API. The promotion and tagging workers then set the
          sale price, wasPrice and the Save / FlashDeal tags.
@@ -17,22 +18,24 @@
     Re-run the script to restore them.
 
 .EXAMPLE
-    ./scripts/Seed-MusicGear.ps1
+    ./scripts/Seed-MusicGear.ps1 -AdminPassword <password>
 
 .EXAMPLE
-    ./scripts/Seed-MusicGear.ps1 -ApiUrl http://localhost:5076 -PromotionApiUrl http://localhost:5110
+    $env:ADMIN_PASSWORD = '<password>'; ./scripts/Seed-MusicGear.ps1 -ApiUrl http://localhost:5076 -PromotionApiUrl http://localhost:5110
 #>
 [CmdletBinding()]
 param(
+    # The AppHost's Parameters:admin-password.
+    [string]$AdminPassword = $env:ADMIN_PASSWORD,
     [string]$ApiUrl = 'http://localhost:5076',
     [string]$PromotionApiUrl = 'http://localhost:5110',
     [int]$TimeoutSeconds = 90
 )
 
 $ErrorActionPreference = 'Stop'
-$repoRoot = Split-Path $PSScriptRoot -Parent
-$apiProject = Join-Path $repoRoot 'src/ProductDetails.Api'
-$promotionProject = Join-Path $repoRoot 'src/ProductDetails.Promotion.Api'
+if ([string]::IsNullOrWhiteSpace($AdminPassword)) {
+    throw "Pass -AdminPassword or set ADMIN_PASSWORD (the AppHost's Parameters:admin-password)."
+}
 
 # Image is the file prefix in src/productdetails-web/public/images/products (<image>-sm.png / <image>-lg.png).
 $products = @(
@@ -73,85 +76,60 @@ function Invoke-Mongo([string]$Script) {
     if ($LASTEXITCODE -ne 0) { throw "mongosh failed with exit code $LASTEXITCODE" }
 }
 
-function New-AdminJwt([string]$Project, [string]$Audience) {
-    $json = dotnet user-jwts create --project $Project --name seed-script --role Admin --claim AdminId=seed --audience $Audience -o json
-    if ($LASTEXITCODE -ne 0) { throw "dotnet user-jwts failed for $Project" }
-    $jwt = ($json -join "`n") | ConvertFrom-Json
-    [pscustomobject]@{ Project = $Project; Id = $jwt.Id; Token = $jwt.Token }
-}
-
 function Invoke-AdminPost([string]$Url, [string]$Token, [hashtable]$Body) {
     Invoke-RestMethod -Method Post -Uri $Url -ContentType 'application/json' `
         -Headers @{ Authorization = "Bearer $Token" } -Body ($Body | ConvertTo-Json -Compress) | Out-Null
 }
 
-# `dotnet user-jwts create/remove` rewrite appsettings.Development.json (remove even drops the Bearer scheme),
-# so snapshot the files and put them back byte-for-byte when done.
-$appSettings = @{}
-foreach ($project in $apiProject, $promotionProject) {
-    $path = Join-Path $project 'appsettings.Development.json'
-    $appSettings[$path] = [IO.File]::ReadAllBytes($path)
-}
+# Before anything is deleted: a wrong password (401), too many attempts (429) or a read-only site (503) stops here.
+Write-Host 'Logging in...' -ForegroundColor Cyan
+$token = (Invoke-RestMethod -Method Post -Uri "$ApiUrl/auth/login" -ContentType 'application/json' `
+    -Body (@{ password = $AdminPassword } | ConvertTo-Json -Compress)).token
 
-$jwts = @()
-try {
-    Write-Host 'Resetting collections...' -ForegroundColor Cyan
-    Invoke-Mongo @'
+Write-Host 'Resetting collections...' -ForegroundColor Cyan
+Invoke-Mongo @'
 const d = db.getSiblingDB("ProductDetails");
 ["Products", "Promotions", "ProductTags"].forEach(c => print(`  ${c}: deleted ${d.getCollection(c).deleteMany({}).deletedCount}`));
 '@
 
-    Write-Host 'Creating temporary Admin tokens...' -ForegroundColor Cyan
-    $jwts += New-AdminJwt $apiProject 'productdetails-api'
-    $jwts += New-AdminJwt $promotionProject 'productdetails-promotion-api'
-
-    Write-Host 'Inserting products...' -ForegroundColor Cyan
-    foreach ($p in $products) {
-        Invoke-AdminPost "$ApiUrl/products/insert" $jwts[0].Token $p
-        Write-Host ("  {0}  {1}  `${2:N2}" -f $p.Stockcode, $p.Name, $p.Price)
-    }
-
-    Write-Host 'Creating promotions...' -ForegroundColor Cyan
-    $now = [DateTimeOffset]::UtcNow
-    foreach ($promo in $promotions) {
-        Invoke-AdminPost "$PromotionApiUrl/promotions" $jwts[1].Token @{
-            stockcode        = $promo.Stockcode
-            promotionalPrice = $promo.PromotionalPrice
-            startDateUtc     = $now.AddMinutes(-1).ToString('o')
-            endDateUtc       = $now.AddHours($promo.Hours).ToString('o')
-        }
-        Write-Host ("  {0}  `${1:N2} for {2}h" -f $promo.Stockcode, $promo.PromotionalPrice, $promo.Hours)
-    }
-
-    Write-Host 'Adding BestSeller tags...' -ForegroundColor Cyan
-    $docs = ($bestSellers | ForEach-Object {
-        "{ Stockcode: `"$_`", Tags: [{ Kind: `"Information`", Category: `"BestSeller`", PromotionId: `"`", IsEnabled: true, Value: null }] }"
-    }) -join ', '
-    Invoke-Mongo "db.getSiblingDB(`"ProductDetails`").getCollection(`"ProductTags`").insertMany([$docs]); print(`"  $($bestSellers -join ', ')`");"
-
-    Write-Host "Waiting for the workers to apply $($promotions.Count) promotions..." -ForegroundColor Cyan
-    $query = @{ query = '{ products { stockcode name price wasPrice tags { text } } }' } | ConvertTo-Json
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    do {
-        Start-Sleep -Seconds 2
-        $result = Invoke-RestMethod -Method Post -Uri "$ApiUrl/graphql/" -ContentType 'application/json' -Body $query
-        $applied = @($result.data.products | Where-Object { $null -ne $_.wasPrice }).Count
-    } while ($applied -lt $promotions.Count -and (Get-Date) -lt $deadline)
-
-    $result.data.products |
-        Select-Object stockcode, name, price, wasPrice, @{ Name = 'tags'; Expression = { ($_.tags.text) -join ', ' } } |
-        Format-Table -AutoSize | Out-Host
-
-    if ($applied -lt $promotions.Count) {
-        throw "Only $applied of $($promotions.Count) promotions were applied within $TimeoutSeconds s. Check the promotion and tagging workers."
-    }
-    Write-Host 'Done.' -ForegroundColor Green
+Write-Host 'Inserting products...' -ForegroundColor Cyan
+foreach ($p in $products) {
+    Invoke-AdminPost "$ApiUrl/products/insert" $token $p
+    Write-Host ("  {0}  {1}  `${2:N2}" -f $p.Stockcode, $p.Name, $p.Price)
 }
-finally {
-    foreach ($jwt in $jwts) {
-        dotnet user-jwts remove $jwt.Id --project $jwt.Project | Out-Null
+
+Write-Host 'Creating promotions...' -ForegroundColor Cyan
+$now = [DateTimeOffset]::UtcNow
+foreach ($promo in $promotions) {
+    Invoke-AdminPost "$PromotionApiUrl/promotions" $token @{
+        stockcode        = $promo.Stockcode
+        promotionalPrice = $promo.PromotionalPrice
+        startDateUtc     = $now.AddMinutes(-1).ToString('o')
+        endDateUtc       = $now.AddHours($promo.Hours).ToString('o')
     }
-    foreach ($path in $appSettings.Keys) {
-        [IO.File]::WriteAllBytes($path, $appSettings[$path])
-    }
+    Write-Host ("  {0}  `${1:N2} for {2}h" -f $promo.Stockcode, $promo.PromotionalPrice, $promo.Hours)
 }
+
+Write-Host 'Adding BestSeller tags...' -ForegroundColor Cyan
+$docs = ($bestSellers | ForEach-Object {
+    "{ Stockcode: `"$_`", Tags: [{ Kind: `"Information`", Category: `"BestSeller`", PromotionId: `"`", IsEnabled: true, Value: null }] }"
+}) -join ', '
+Invoke-Mongo "db.getSiblingDB(`"ProductDetails`").getCollection(`"ProductTags`").insertMany([$docs]); print(`"  $($bestSellers -join ', ')`");"
+
+Write-Host "Waiting for the workers to apply $($promotions.Count) promotions..." -ForegroundColor Cyan
+$query = @{ query = '{ products { stockcode name price wasPrice tags { text } } }' } | ConvertTo-Json
+$deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+do {
+    Start-Sleep -Seconds 2
+    $result = Invoke-RestMethod -Method Post -Uri "$ApiUrl/graphql/" -ContentType 'application/json' -Body $query
+    $applied = @($result.data.products | Where-Object { $null -ne $_.wasPrice }).Count
+} while ($applied -lt $promotions.Count -and (Get-Date) -lt $deadline)
+
+$result.data.products |
+    Select-Object stockcode, name, price, wasPrice, @{ Name = 'tags'; Expression = { ($_.tags.text) -join ', ' } } |
+    Format-Table -AutoSize | Out-Host
+
+if ($applied -lt $promotions.Count) {
+    throw "Only $applied of $($promotions.Count) promotions were applied within $TimeoutSeconds s. Check the promotion and tagging workers."
+}
+Write-Host 'Done.' -ForegroundColor Green

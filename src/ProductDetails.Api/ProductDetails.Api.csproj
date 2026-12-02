@@ -14,7 +14,6 @@
     <PackageReference Include="HotChocolate.AspNetCore.Authorization" Version="16.7.8" />
     <PackageReference Include="HotChocolate.AspNetCore.CommandLine" Version="16.7.8" />
     <PackageReference Include="HotChocolate.Types.Analyzers" Version="16.7.8" />
-    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
   </ItemGroup>
 
   <ItemGroup>

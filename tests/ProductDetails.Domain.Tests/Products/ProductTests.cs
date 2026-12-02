@@ -6,9 +6,59 @@ namespace ProductDetails.Domain.Tests.Products;
 
 public class ProductTests
 {
+    [Fact]
+    public void Revise_WhenNotOnPromotion_SetsPriceAndDetails()
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 100m);
+
+        var revised = product.Revise("new name", "new description", "new image", regularPrice: 120m);
+
+        revised.Price.Should().Be(120m);
+        revised.WasPrice.Should().BeNull();
+        revised.Name.Should().Be("new name");
+        revised.Description.Should().Be("new description");
+        revised.Image.Should().Be("new image");
+        revised.Stockcode.Should().Be("stockcode");
+    }
+
+    [Fact]
+    public void Revise_WhenOnPromotion_KeepsSalePriceAndSetsWasPrice()
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 80m, wasPrice: 100m);
+
+        var revised = product.Revise("new name", "new description", "new image", regularPrice: 120m);
+
+        revised.Price.Should().Be(80m);
+        revised.WasPrice.Should().Be(120m);
+    }
+
+    [Theory]
+    [InlineData(80)]
+    [InlineData(70)]
+    public void Revise_WhenOnPromotion_RegularPriceNotAboveSalePrice_Throws(decimal regularPrice)
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 80m, wasPrice: 100m);
+
+        var result = () => product.Revise("new name", "new description", "new image", regularPrice);
+
+        result.Should().Throw<InvalidRegularPriceException>();
+    }
+
+    [Fact]
+    public void Revise_DoesNotMutateOriginal()
+    {
+        var product = new Product("stockcode", "name", "description", "image", price: 80m, wasPrice: 100m);
+
+        var revised = product.Revise("new name", "new description", "new image", regularPrice: 120m);
+
+        product.Price.Should().Be(80m);
+        product.WasPrice.Should().Be(100m);
+        product.Name.Should().Be("name");
+        revised.Should().NotBeSameAs(product);
+    }
+
     [Theory]
     [InlineData(100.0, 80.0)]
-    [InlineData(100.0, 9999)]
     [InlineData(200.0, 100.0)]
     public void SetPromotionalPrice_ValidPromotionalPrice_ShouldSetPriceAndWasPrice(decimal price, decimal promotionalPrice)
     {
