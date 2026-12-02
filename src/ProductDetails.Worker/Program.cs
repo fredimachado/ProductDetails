@@ -12,6 +12,7 @@ builder.Services.AddInfrastructure(builder.Configuration)
 
 builder.AddRabbitMQClient("rabbitmq");
 
+builder.Services.AddRabbitMqPublisher(builder.Configuration);
 builder.Services.AddRabbitMqConsumerService(builder.Configuration);
 
 var host = builder.Build();
