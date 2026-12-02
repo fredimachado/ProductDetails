@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import LoginForm from "./LoginForm";
 import ProductsAdmin from "./ProductsAdmin";
+import PromotionsAdmin from "./PromotionsAdmin";
 import { clearSession, loadSession } from "./session";
 
 const tabs = ["Products", "Promotions"];
@@ -67,7 +68,7 @@ export default function AdminApp() {
         {activeTab === "Products" ? (
           <ProductsAdmin token={session.token} />
         ) : (
-          <p className="rounded-md bg-surface p-4 text-text-muted">Promotions will be available here.</p>
+          <PromotionsAdmin token={session.token} />
         )}
       </section>
     </main>

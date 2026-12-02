@@ -125,6 +125,19 @@ dotnet user-secrets set Parameters:admin-password <admin password> --project src
 Remove it (`dotnet user-secrets remove Parameters:admin-password --project src/ProductDetails.AppHost`) and restart
 to make the site read-only again.
 
+## Admin area
+
+Open `/admin` on the web app and log in with the password set in the AppHost user secrets
+(`Parameters:admin-password`).
+
+- **Products** lists the catalog and lets you add products or edit their details and regular prices.
+- **Promotions** creates promotions and shows which products are on sale based on their current prices. Use
+  **Refresh** to see the sale price after the worker applies it.
+
+Promotions start immediately. The worker applies new promotions on its next pass even if a future start time was
+specified through the API. The form only offers products at their regular price because a second promotion on a
+sale item could overwrite its regular price.
+
 ## Seeding sample data
 
 With the Aspire AppHost running, reset the database and load the music-gear catalog (12 products with
