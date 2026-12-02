@@ -15,7 +15,7 @@ internal sealed class FakePromotionRepository : IPromotionRepository
 {
     private sealed class Row(Promotion promotion)
     {
-        public Promotion Promotion { get; } = promotion;
+        public Promotion Promotion { get; set; } = promotion;
         public bool Published { get; set; }
         public bool Expired { get; set; }
     }
@@ -54,6 +54,17 @@ internal sealed class FakePromotionRepository : IPromotionRepository
     public Task SetPublishedExpiryAsync(string promotionId, CancellationToken cancellationToken)
     {
         _rows.Single(r => r.Promotion.PromotionId == promotionId).Expired = true;
+        return Task.CompletedTask;
+    }
+
+    public Task EndAsync(string promotionId, DateTimeOffset endDateUtc, CancellationToken cancellationToken)
+    {
+        var row = _rows.SingleOrDefault(r => r.Promotion.PromotionId == promotionId && r.Promotion.EndDateUtc > endDateUtc);
+        if (row is not null)
+        {
+            row.Promotion = row.Promotion with { EndDateUtc = endDateUtc };
+        }
+
         return Task.CompletedTask;
     }
 

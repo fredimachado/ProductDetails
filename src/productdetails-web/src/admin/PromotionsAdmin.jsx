@@ -1,7 +1,7 @@
 import { gql } from "@apollo/client";
 import { useQuery } from "@apollo/client/react";
 import { useState } from "react";
-import { createPromotion } from "./adminApi";
+import { createPromotion, stopPromotion } from "./adminApi";
 
 const PRODUCTS_QUERY = gql`
   query PromotionProducts {
@@ -28,6 +28,8 @@ export default function PromotionsAdmin({ token }) {
   const [endDefault] = useState(defaultEnd);
   const [pending, setPending] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [stopping, setStopping] = useState(false);
+  const [stopFeedback, setStopFeedback] = useState(null);
   const [refreshError, setRefreshError] = useState("");
 
   const products = data?.products ?? [];
@@ -71,6 +73,22 @@ export default function PromotionsAdmin({ token }) {
       setFeedback({ error: error.message });
     } finally {
       setPending(false);
+    }
+  }
+
+  async function handleStop(stockcode) {
+    setStopFeedback(null);
+    setStopping(true);
+    try {
+      await stopPromotion(token, stockcode);
+      setStopFeedback({
+        success:
+          "Promotion stopped. The regular price returns once the promotion worker reverts it, usually within about 10 seconds.",
+      });
+    } catch (error) {
+      setStopFeedback({ error: error.message });
+    } finally {
+      setStopping(false);
     }
   }
 
@@ -132,6 +150,8 @@ export default function PromotionsAdmin({ token }) {
           </button>
         </div>
         <p className="text-text-muted">Derived from current product prices.</p>
+        {stopFeedback?.error && <p role="alert" className="whitespace-pre-line">{stopFeedback.error}</p>}
+        {stopFeedback?.success && <p role="status">{stopFeedback.success}</p>}
         {(refreshError || error) && <p role="alert">{refreshError || error.message}</p>}
         {loading && !data && <p role="status" className="text-text-muted">Loading products…</p>}
         {data && onSale.length === 0 && <p className="text-text-muted">No products are on sale.</p>}
@@ -143,6 +163,7 @@ export default function PromotionsAdmin({ token }) {
                   <th scope="col" className="px-3 py-2">Product</th>
                   <th scope="col" className="px-3 py-2 text-right">Sale price</th>
                   <th scope="col" className="px-3 py-2 text-right">Regular price</th>
+                  <th scope="col" className="px-3 py-2"><span className="sr-only">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
@@ -154,6 +175,17 @@ export default function PromotionsAdmin({ token }) {
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">${product.price.toFixed(2)}</td>
                     <td className="px-3 py-2 text-right text-text-muted tabular-nums">${product.wasPrice.toFixed(2)}</td>
+                    <td className="px-3 py-2 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleStop(product.stockcode)}
+                        disabled={stopping}
+                        aria-label={`Stop promotion for ${product.stockcode}`}
+                        className="rounded-md border border-border bg-surface px-3 py-2 disabled:opacity-60"
+                      >
+                        Stop
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>

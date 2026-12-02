@@ -95,8 +95,8 @@ The Api project also exposes REST API endpoints for managing products. Swagger U
 
 ## Security
 
-Write endpoints on both REST APIs (`POST /products/insert`, `POST /products/update`, `POST /promotions`) need an
-admin bearer token. GraphQL reads are public.
+Write endpoints on both REST APIs (`POST /products/insert`, `POST /products/update`, `POST /promotions`,
+`POST /promotions/stop`) need an admin bearer token. GraphQL reads are public.
 
 Log in with the admin password to get a token valid for one hour on both APIs:
 
@@ -132,7 +132,9 @@ Open `/admin` on the web app and log in with the password set in the AppHost use
 
 - **Products** lists the catalog and lets you add products or edit their details and regular prices. It also assigns and removes the New, Best Seller and Clearance tags; Save and Flash Deal come from promotions.
 - **Promotions** creates promotions and shows which products are on sale based on their current prices. Use
-  **Refresh** to see the sale price after the worker applies it.
+  **Refresh** to see the sale price after the worker applies it. **Stop** on an on-sale row ends that promotion now;
+  the worker restores the regular price and removes its Save and Flash Deal tags on its next pass, so use **Refresh**
+  again to see the row go.
 
 Promotions start immediately. The worker applies new promotions on its next pass even if a future start time was
 specified through the API. The form only offers products at their regular price because a second promotion on a
