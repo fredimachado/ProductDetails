@@ -40,7 +40,7 @@ public static class ExceptionHandlerExtensions
                             {
                                 Status = isDomainException ? "Bad Request" : "Internal Server Error!",
                                 Code = code,
-                                Reason = useGenericReason ? "An unexpected error has occurred." : reason,
+                                Reason = useGenericReason && !isDomainException ? "An unexpected error has occurred." : reason,
                                 Note = "See application log for stack trace."
                             };
 

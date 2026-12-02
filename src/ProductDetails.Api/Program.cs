@@ -35,6 +35,7 @@ app.UseSwaggerGen()
    .UseRateLimiter()
    .UseAuthentication()
    .UseAuthorization()
+   .UseExceptionHandler(useGenericReason: app.Environment.IsProduction())
    .UseFastEndpoints();
 
 
