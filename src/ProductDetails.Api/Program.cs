@@ -2,6 +2,7 @@ using FastEndpoints;
 using FastEndpoints.Swagger;
 using ProductDetails.Api.Auth.Login;
 using ProductDetails.Api.GraphQL;
+using ProductDetails.Domain.Tags.Commands;
 using ProductDetails.Infrastructure;
 using ProductDetails.Infrastructure.Auth;
 
@@ -11,7 +12,8 @@ builder.AddServiceDefaults();
 
 builder.Services.AddProductDetailsGraphQL()
                 .AddInfrastructure(builder.Configuration)
-                .AddRepositories();
+                .AddRepositories()
+                .AddMediatR<AssignProductTagCommand>();
 
 builder.Services.AddAdminAuth(builder.Configuration)
                 .AddLoginRateLimit()
