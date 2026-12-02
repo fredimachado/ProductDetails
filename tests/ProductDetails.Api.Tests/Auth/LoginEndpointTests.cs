@@ -61,15 +61,31 @@ public class LoginEndpointTests
     }
 
     [Theory]
-    [InlineData(TestHosts.Password)]
-    [InlineData(null)]
-    public async Task Login_EmptyPassword_Returns400_EvenWhenDisabled(string? configuredPassword)
+    [InlineData(TestHosts.Password, 0)]
+    [InlineData(null, 0)]
+    [InlineData(TestHosts.Password, 201)]
+    [InlineData(null, 201)]
+    public async Task Login_EmptyOrOversizedPassword_Returns400_EvenWhenDisabled(string? configuredPassword, int sentLength)
     {
         await using var app = await TestHosts.StartLoginHostAsync(TestHosts.Config(password: configuredPassword), _clock);
 
-        var response = await LoginAsync(app, "");
+        var response = await LoginAsync(app, new string('x', sentLength));
 
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Login_EmptyPasswordAfterRateLimit_Returns429()
+    {
+        await using var app = await TestHosts.StartLoginHostAsync(TestHosts.Config(), _clock);
+
+        for (var attempt = 1; attempt <= 5; attempt++)
+        {
+            (await LoginAsync(app, "wrong password")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+        var sixth = await LoginAsync(app, "");
+
+        sixth.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
     [Fact]
