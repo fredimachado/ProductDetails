@@ -1,4 +1,6 @@
 ﻿using MongoDB.Entities;
+using MongoDB.Driver;
+using ProductDetails.Domain.Exceptions;
 using ProductDetails.Domain.Products;
 
 namespace ProductDetails.Infrastructure.Data.Products;
@@ -36,7 +38,14 @@ internal class ProductRepository : IProductRepository
     {
         var entity = new ProductEntity(product.Stockcode, product.Name, product.Description, product.Image, product.Price, product.WasPrice);
 
-        await Db.InsertAsync(entity, cancellation: cancellationToken);
+        try
+        {
+            await Db.InsertAsync(entity, cancellation: cancellationToken);
+        }
+        catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCategory.DuplicateKey)
+        {
+            throw new DuplicateProductException(product.Stockcode);
+        }
     }
 
     public async Task UpdateAsync(Product product, CancellationToken cancellationToken)
