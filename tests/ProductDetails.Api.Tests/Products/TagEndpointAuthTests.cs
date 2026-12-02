@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using ProductDetails.Api.Realtime;
 using ProductDetails.Api.Tests.Auth;
 using ProductDetails.Domain.Tags;
 using ProductDetails.Domain.Tags.Commands;
@@ -71,6 +72,7 @@ public class TagEndpointAuthTests
         builder.Services.AddSingleton<TimeProvider>(new SettableTimeProvider(TestHosts.IssuedAt));
         builder.Services.AddAdminAuth(TestHosts.Config());
         builder.Services.AddSingleton(mediator);
+        builder.Services.AddSingleton<IProductsChangedNotifier, ProductsChangedNotificationTests.RecordingNotifier>();
         builder.Services.AddFastEndpoints(options =>
         {
             options.DisableAutoDiscovery = true;
@@ -88,7 +90,7 @@ public class TagEndpointAuthTests
         return app;
     }
 
-    private sealed class StubMediator : IMediator
+    internal sealed class StubMediator : IMediator
     {
         public IRequest? Sent { get; private set; }
 
