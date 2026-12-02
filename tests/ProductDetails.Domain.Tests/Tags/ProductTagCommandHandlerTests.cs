@@ -43,8 +43,9 @@ public class ProductTagCommandHandlerTests
 
         await _assign.Handle(new(Stockcode, TagCategory.BestSeller), CancellationToken.None);
 
-        Assert.NotNull(_tags.Saved);
-        _tags.Saved.Tags.Should().ContainSingle(tag => tag.Category == TagCategory.BestSeller);
+        var productTag = await _tags.GetByStockcodeAsync(Stockcode, CancellationToken.None);
+        Assert.NotNull(productTag);
+        productTag.Tags.Should().ContainSingle().Which.Category.Should().Be(TagCategory.BestSeller);
     }
 
     [Theory]
@@ -115,8 +116,9 @@ public class ProductTagCommandHandlerTests
 
         await _remove.Handle(new(Stockcode, TagCategory.Clearance), CancellationToken.None);
 
-        Assert.NotNull(_tags.Saved);
-        _tags.Saved.Tags.Should().ContainSingle().Which.Should()
+        var productTag = await _tags.GetByStockcodeAsync(Stockcode, CancellationToken.None);
+        Assert.NotNull(productTag);
+        productTag.Tags.Should().ContainSingle().Which.Should()
             .Be(new Tag(TagKind.Information, TagCategory.New, ""));
     }
 
