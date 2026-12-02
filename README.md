@@ -2,6 +2,14 @@
 
 Experiments with GraphQL, FastEndpoints and RulesEngine.
 
+## Screenshots
+
+The storefront and the Admin area after running the seed script (`scripts/Seed-MusicGear.ps1`):
+
+![Storefront showing the seeded music gear with sale prices, Save badges and Flash Deal and Best Seller tags](docs/images/storefront.png)
+
+![Admin Products tab listing the seeded catalog with prices, was prices and tags](docs/images/admin.png)
+
 ## ProductDetails.Api
 
 This project is a GraphQL API that exposes endpoints for querying product details using
