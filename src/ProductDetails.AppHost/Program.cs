@@ -29,7 +29,7 @@ builder.AddDotnetProject("productdetails-tagging-worker", "../ProductDetails.Tag
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq);
 
-builder.AddDotnetProject("productdetails-promotion-api", "../ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.csproj")
+var promotionApi = builder.AddDotnetProject("productdetails-promotion-api", "../ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.csproj")
     .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb)
     .WithReferenceWait(rabbitMq)
@@ -47,6 +47,9 @@ builder.AddDotnetProject("productdetails-worker", "../ProductDetails.Worker/Prod
 builder.AddViteApp("productdetails-web", "../productdetails-web")
     .WithReference(api)
     .WaitFor(api)
-    .WithEnvironment("VITE_GRAPHQL_URL", ReferenceExpression.Create($"{api.GetEndpoint("http")}/graphql"));
+    .WithReference(promotionApi)
+    .WaitFor(promotionApi)
+    .WithEnvironment("VITE_API_URL", api.GetEndpoint("http"))
+    .WithEnvironment("VITE_PROMOTION_API_URL", promotionApi.GetEndpoint("http"));
 
 builder.Build().Run();
