@@ -3,14 +3,15 @@
 ::: tip In short
 The Promotion worker is the shop's clock. Every ten seconds it reads the stored promotions, announces the ones that have
 ended, and then the ones that have begun. It changes no price and no tag itself. This page walks through one pass, and
-looks closely at one decision in it: the worker marks a promotion as announced before it sends the announcement.
+looks closely at one decision in it: the worker sends the announcement first, and marks the promotion as announced
+after.
 :::
 
 ## The person who checks the calendar
 
 Someone in the music shop walks past the sale calendar every ten seconds with a pencil. Two questions, always in the
-same order. Did a sale end? Then tick it off and call out "the sale on the cable is over". Did a sale begin? Then tick
-it as started and call out "the cable is on sale".
+same order. Did a sale end? Then call out "the sale on the cable is over" and tick it off. Did a sale begin? Then call
+out "the cable is on sale" and tick it as started.
 
 This person never touches a shelf. The colleagues with the label printer and the stickers hear the call and do their
 part. They are the [Product worker](/services/product-worker) and the [Tagging worker](/services/tagging-worker).
@@ -26,14 +27,22 @@ The worker is a small program without web addresses. Its whole life is this loop
 ```csharp
 while (!stoppingToken.IsCancellationRequested)
 {
-    await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+    try
+    {
+        await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+    }
+    catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+    {
+        logger.LogError(exception, "Promotion pass failed. The next one starts in {Frequency}s.",
+            fetchFrequencyInSeconds);
+    }
 
     await Task.Delay(fetchFrequencyInSeconds * 1000, stoppingToken);
 }
 ```
 
 One pass, a pause, the next pass. The pause starts when the pass is finished, so two passes can never run at the same
-time in one worker.
+time in one worker. A pass that fails is written to the log, and the loop goes on.
 
 The length of the pause is the setting `FetchFrequencyInSeconds`:
 
@@ -54,17 +63,10 @@ It receives the current time as an argument and never looks at a clock itself, s
 
 ```mermaid
 flowchart TB
-  S["A pass begins"] --> E["Load promotions that were announced and not yet ended"]
-  E --> E1{"End time has passed?"}
-  E1 -- "yes" --> E2["Mark as ended, then publish ProductPromotionExpiredMessage"]
-  E1 -- "no" --> U
-  E2 --> U["Load promotions not announced yet"]
-  U --> U1{"Now is between start and end?"}
-  U1 -- "no" --> P["Pause"]
-  U1 -- "yes" --> U2{"Product exists and is not on sale?"}
-  U2 -- "no" --> P
-  U2 -- "yes" --> U3["Mark as announced, then publish ProductPromotionMessage"]
-  U3 --> P
+  S["A pass begins"] --> E{"Has an announced promotion ended?"}
+  E -- "yes" --> E2["Publish ProductPromotionExpiredMessage, then mark as ended"]
+  E -- "no" --> U["Go on with the promotions that are not announced yet"]
+  E2 --> U
 ```
 
 ### First, what has ended
@@ -73,8 +75,8 @@ flowchart TB
 foreach (var promotion in applied.Where(p => p.HasEndedAt(nowUtc)))
 {
     // ...
-    await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
     await publisher.Publish(new ProductPromotionExpiredMessage(promotion.PromotionId!, promotion.Stockcode));
+    await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
 }
 ```
 
@@ -82,13 +84,39 @@ A sale that ran out and a sale that an admin stopped look the same here. In both
 
 ### Then, what has begun
 
-A promotion is due when the current time is inside its period: `StartDateUtc <= nowUtc && nowUtc < EndDateUtc`. For each
-one, the worker loads the product and checks two things.
+A promotion is due when its start time has come: `StartDateUtc <= nowUtc`. For each one, the worker loads the product
+and asks four questions, in this order.
+
+```mermaid
+flowchart TB
+  A{"Is the product there?"} -- "yes" --> B{"Is its own sale on the product?"}
+  A -- "no" --> W["Warn and skip it"]
+  B -- "yes" --> M["Only mark as announced"]
+  B -- "no" --> C{"Is its period over, or another sale on?"}
+  C -- "yes" --> N["Skip it in this pass"]
+  C -- "no" --> P["Publish ProductPromotionMessage, then mark as announced"]
+```
 
 **Is the product there?** If not, it writes a warning to the log and moves on. It asks again on every pass, so the
-warning repeats until the promotion's period is over.
+warning repeats for as long as the product is missing.
 
-**Is the product already on sale?** Then the promotion waits:
+**Is this promotion's own sale already on the product?** Then an earlier pass announced it and could not set the mark.
+The worker sets the mark now and sends nothing:
+
+```csharp
+// An earlier pass published it and failed to mark it. Without the mark, the sale would never expire.
+if (product.PromotionId == promotion.PromotionId)
+{
+    await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);
+    continue;
+}
+```
+
+**Is the promotion's period already over?** Then it was missed, and the worker skips it. This question comes after the
+previous one on purpose. A sale that is on the product needs its mark even when its time is over, because the first half
+of a pass looks only at marked promotions.
+
+**Is another sale on the product?** Then the promotion waits:
 
 ```csharp
 if (product.WasPrice is not null)
@@ -107,8 +135,8 @@ price for about ten seconds in between.
 Without the wait, both announcements would be on their way at once. The Product worker would refuse B, because it does
 not stack sales, while the Tagging worker would add B's badge.
 
-If the product is free, the worker marks the promotion and publishes `ProductPromotionMessage`. The message carries the
-regular price that the worker has just read, the sale price and the end time, so the Tagging worker can compute the
+If the product is free, the worker publishes `ProductPromotionMessage` and then marks the promotion. The message carries
+the regular price that the worker has just read, the sale price and the end time, so the Tagging worker can compute the
 saving without reading the product.
 
 ## Two fields that remember
@@ -127,41 +155,55 @@ that are overdue, and then the starts that are still inside their period.
 One case is left alone on purpose. If a sale was planned from 14:00 to 15:00 and the worker was stopped from 13:00 to
 16:00, the sale never happens. Announcing it at 16:00 would put a price on the shelf that should already be gone.
 
-## Mark first, then publish
+## Publish first, then mark
 
-Look at the order of the two lines again: `SetPublishedDateAsync`, then `Publish`. The mark goes into MongoDB and the
-message goes to RabbitMQ. These are two systems, and nothing makes both steps succeed or fail together. If the program
-stops between them, or RabbitMQ is away, the promotion is marked and nobody was told. No later pass repairs that,
-because the mark says that the work is done.
+Look at the order of the two lines again: `Publish`, then `SetPublishedDateAsync`. The message goes to RabbitMQ and the
+mark goes into MongoDB. These are two systems, and nothing makes both steps succeed or fail together. So the order
+decides what happens when only the first one works:
 
-Turning the lines around would not remove the gap. It would change what falls into it:
-
-| Order | If it breaks in between | What the shop shows |
+| Order | If it breaks in between | What happens next |
 |---|---|---|
-| Mark, then publish (this project) | The message is never sent | The sale does not start, or does not end |
-| Publish, then mark | The message is out, the mark is missing | The next pass repeats an end, which is harmless. For a start it finds the product already on sale and waits. Without its mark, that sale never ends |
+| Publish, then mark (this project) | The message is out, the mark is missing | The next pass publishes again, or finds the sale on the product and only sets the mark |
+| Mark, then publish | The mark is set, nobody was told | Nothing. The mark says that the work is done, so the sale does not start, or does not end |
 
-The first is called **at most once** delivery: a message is sent once or not at all. Real systems nearly always choose
-the other way, **at least once**, and make every part able to handle a repeat. In this project that includes the check
-for "already on sale", which would have to recognize the promotion's own sale.
-[The outbox](/beyond/outbox) shows how, and [Lost messages](/operations/lost-messages) how to repair a promotion that
-fell into the gap.
+If publishing itself fails, because RabbitMQ is away, no mark is set. The next pass finds the promotion as it was and
+tries again.
+
+This is called **at least once** delivery: a message is sent once, or more than once, until the sender knows that it is
+out. The worker knows because [`Publish`](/services/messaging-library#publishing-a-message) returns only when RabbitMQ
+has confirmed the message. The price of this choice is that a message can come twice, so the handlers have to cope with
+that. A repeated end finds nothing left to undo. A repeated start is refused by the Product worker, and the Tagging
+worker sees that the product already has the promotion's tags.
+
+There is a limit. The confirmation comes from RabbitMQ, not from the workers. If the Product worker is stopped at that
+moment, it has no queue, and RabbitMQ drops its copy of a message that it has just confirmed. The promotion is marked,
+and no later pass sends the message again. [Lost messages](/operations/lost-messages) shows how to notice and repair
+that.
 
 ## When a pass fails
 
-The loop has no `try`. If MongoDB does not answer or RabbitMQ is away at the moment of a publish, the error leaves the
-loop. In .NET, an error that escapes a background service
-[stops the whole program](https://learn.microsoft.com/dotnet/core/compatibility/core-libraries/6.0/hosting-exception-handling)
-by default, and that is what happens here. The worker ends, and somebody has to start it again on the Aspire dashboard.
+Two things can make a pass fail: MongoDB does not answer, or RabbitMQ is away at the moment of a publish. The error ends
+that pass. The `catch` in the loop writes it to the log, together with this line:
 
-There is a good side: a stopped program is easier to notice than one that quietly does nothing. The bad side is that a
-RabbitMQ restart of a few seconds is enough to stop all sales from starting and ending, if a promotion is due in those
-seconds. [What happens when a part fails](/operations/failures) goes through each case.
+```text
+Promotion pass failed. The next one starts in 10s.
+```
+
+Everything that the pass had finished is marked. Everything else is still unmarked, so the next pass takes it up.
+Nobody has to restart the worker, and a sale that was due starts or ends a little later.
+
+The `catch` matters. In .NET, an error that escapes a background service
+[stops the whole program](https://learn.microsoft.com/dotnet/core/compatibility/core-libraries/6.0/hosting-exception-handling)
+by default. Then a RabbitMQ restart of a few seconds would be enough to stop all sales from starting and ending.
+
+It has a price too. A worker whose every pass fails still runs, and on the dashboard it looks like one that works. So
+watch the log for that line. [What happens when a part fails](/operations/failures) goes through each case.
 
 ::: details Deeper: run only one
 Two copies of this worker would both read the same promotion as "not announced" and both announce it. Marking is a plain
 update that does not check whether the mark is already there. RabbitMQ would not stop them either, because this worker
-only sends and owns no queue. [More than one instance](/beyond/scaling) shows how to let exactly one copy win.
+only sends and owns no queue. The receivers cope with the repeat, so the second copy does no visible harm and no useful
+work. [More than one instance](/beyond/scaling) shows how to let exactly one copy win.
 :::
 
 ::: details Deeper: starting it without Aspire

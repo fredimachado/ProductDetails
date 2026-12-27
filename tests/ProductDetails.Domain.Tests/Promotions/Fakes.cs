@@ -106,9 +106,15 @@ internal sealed class FakeProductRepository : IProductRepository
 internal sealed class FakeBusPublisher : IBusPublisher
 {
     public List<IBusMessage> Published { get; } = [];
+    public bool IsDown { get; set; }
 
     public Task Publish<T>(T message) where T : class, IBusMessage
     {
+        if (IsDown)
+        {
+            throw new InvalidOperationException("The broker is down.");
+        }
+
         Published.Add(message);
         return Task.CompletedTask;
     }

@@ -1,10 +1,10 @@
 # Trabalho com hora marcada
 
 ::: tip Em resumo
-Ninguém clica num botão quando uma oferta termina no domingo à meia-noite. Um programa em segundo plano olha as promoções
-guardadas a cada poucos segundos e age sobre aquelas cuja hora chegou. Esta página mostra esse laço, por que as decisões
-ficam separadas do relógio, o que acontece entre marcar uma promoção e anunciá-la, e por que só uma cópia deste programa
-pode rodar.
+Ninguém clica num botão quando uma oferta termina no domingo à meia-noite. Um programa em segundo plano olha as
+promoções guardadas a cada poucos segundos e age sobre aquelas cuja hora chegou. Esta página mostra esse laço, por que
+as decisões ficam separadas do relógio, por que uma promoção é anunciada primeiro e marcada depois, e por que só uma
+cópia deste programa deve rodar.
 :::
 
 ## O calendário na parede {#the-calendar-on-the-wall}
@@ -33,7 +33,14 @@ protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     // ...
     while (!stoppingToken.IsCancellationRequested)
     {
-        await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+        try
+        {
+            await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+        }
+        catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+        {
+            // ...
+        }
 
         await Task.Delay(fetchFrequencyInSeconds * 1000, stoppingToken);
     }
@@ -85,8 +92,9 @@ semana. Começar a oferta depois, só para encerrá-la, não ajudaria ninguém.
 ::: details Uma promoção perdida é lida para sempre
 A consulta das promoções a começar pede todas as que não têm a marca de início. Uma perdida nunca ganha a marca, então
 volta em toda passada e é pulada toda vez. O mesmo vale para promoções planejadas para o ano que vem. O worker carrega
-todas e decide na memória. Com algumas centenas de registros você não notaria. Um sistema maior poria as datas na
-consulta, ou marcaria as promoções perdidas como fechadas.
+todas e decide na memória. Para uma perdida, ele carrega também o produto, porque a oferta pode já estar nele. Com
+algumas centenas de registros você não notaria. Um sistema maior poria as datas na consulta, ou marcaria as promoções
+perdidas como fechadas.
 :::
 
 ### Parar antes da hora usa o mesmo caminho {#stopping-early-uses-the-same-road}
@@ -120,60 +128,72 @@ O laço em si não toma nenhuma decisão, então pouca coisa pode dar errado ali
 horário de verão, então uma oferta não termina uma hora antes quando o relógio muda. O formulário do Admin converte a
 partir da hora local do admin.
 
-## Marcar primeiro, anunciar depois {#mark-first-then-announce}
+## Anunciar primeiro, marcar depois {#announce-first-then-mark}
 
 Para cada promoção cuja hora chegou, o scheduler faz duas coisas nesta ordem:
 
 ```csharp
-await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
 await publisher.Publish(new ProductPromotionExpiredMessage(promotion.PromotionId!, promotion.Stockcode));
+await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
 ```
 
 [Código](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Domain/Promotions/PromotionScheduler.cs)
 
-Ele põe a marca no MongoDB e então envia a mensagem ao RabbitMQ. São dois sistemas, e o programa pode parar entre um e
+Ele envia a mensagem ao RabbitMQ e então põe a marca no MongoDB. São dois sistemas, e o programa pode parar entre um e
 outro. Qual ordem é melhor?
 
 | Ordem | Se parar no meio | Resultado |
 |---|---|---|
-| Marcar, depois enviar (este projeto) | Marcada, nunca enviada | A oferta nunca começa, ou nunca termina |
-| Enviar, depois marcar | Enviada, não marcada | A próxima passada envia de novo |
+| Enviar, depois marcar (este projeto) | Enviada, não marcada | A próxima passada pega a promoção de novo |
+| Marcar, depois enviar | Marcada, nunca enviada | A oferta nunca começa, ou nunca termina |
 
-A segunda ordem parece mais segura, e muitas vezes é. Nada se perde, mas os consumidores precisam lidar com a mesma
-mensagem duas vezes, e o Tagging worker acrescentaria uma segunda etiqueta Save. Com a primeira ordem nada é enviado duas
-vezes. O preço é que uma promoção pode ficar presa. Ela conta como anunciada, então nenhuma passada seguinte a pega.
+Com a segunda ordem uma promoção pode ficar presa. Ela conta como anunciada, então nenhuma passada seguinte a pega. Com
+a primeira nada fica preso. Se o RabbitMQ está fora do ar, o envio falha, nenhuma marca é gravada, e a próxima passada
+tenta de novo.
 
-Nenhuma das duas ordens é certa em todos os casos. A cura usual é gravar a mensagem no banco de dados junto com a marca e
-enviá-la a partir de lá, como [O outbox](/pt-BR/beyond/outbox) explica.
+O preço é que os consumidores podem receber a mesma mensagem duas vezes, e precisam lidar com isso. O Product worker se
+recusa a começar uma oferta em um produto que já está em oferta. O Tagging worker não acrescenta nada se o produto já
+tem etiquetas daquela promoção. O scheduler também ajuda: quando encontra no produto a oferta da própria promoção, ele
+só grava a marca que falta.
+
+A marca diz que o RabbitMQ está com a mensagem. Ela não diz que um worker a recebeu. Um worker parado naquele momento
+perde a mensagem, e [Mensagens perdidas](/pt-BR/operations/lost-messages) mostra como encontrar e consertar isso. Outro
+jeito de anotar o que ainda precisa ser enviado, para qualquer tipo de mudança, é
+[o outbox](/pt-BR/beyond/outbox).
 
 ## Quando uma passada falha {#when-a-pass-fails}
 
-Não há `try` em volta da chamada no laço. Se o MongoDB não pode ser alcançado, o driver espera até 30 segundos e então
-lança uma exceção, que sai de `ExecuteAsync`. Por padrão,
+Se o MongoDB não pode ser alcançado, o driver espera até 30 segundos e então lança uma exceção. Se o RabbitMQ está fora
+do ar, o envio lança uma, mas só quando uma promoção precisa começar ou terminar. Nos dois casos a exceção sai do
+scheduler, e o `catch` do laço a escreve no log:
+
+```text
+Promotion pass failed. The next one starts in 10s.
+```
+
+Depois da pausa, a próxima passada parte das marcas gravadas, então ela faz o que a que falhou não conseguiu fazer. Toda
+a memória do worker está no banco de dados. Por isso uma queda curta faz uma oferta começar ou terminar atrasada, e por
+isso ninguém precisa intervir.
+
+Sem o `catch`, a exceção sairia de `ExecuteAsync`. Por padrão,
 [o .NET para o programa inteiro](https://learn.microsoft.com/dotnet/core/compatibility/core-libraries/6.0/hosting-exception-handling)
-quando um serviço em segundo plano acaba assim. O log recebe o motivo.
+quando um serviço em segundo plano acaba assim, e alguém teria de iniciá-lo de novo.
 
-Um RabbitMQ parado também pode encerrar o programa, mas só quando uma promoção precisa começar ou terminar. Quando o
-envio falha, o scheduler já pôs a marca. Depois de um reinício, esse começo ou fim conta como anunciado, embora ninguém
-tenha ficado sabendo. [Mensagens perdidas](/pt-BR/operations/lost-messages) mostra como encontrar e consertar isso.
+Capturar tudo tem um custo. Um programa que sumiu é fácil de notar. Um que roda e falha a cada dez segundos não é, a
+menos que alguém olhe o log dele. [O que vigiar em produção](/pt-BR/beyond/monitoring) sugere que linhas procurar.
 
-Para um worker pequeno, parar fazendo barulho não é uma resposta ruim. Um programa que sumiu é mais fácil de notar do que
-um que roda e não faz nada. Mas alguém precisa iniciá-lo de novo. Neste projeto é você, pelo painel do Aspire. Quando ele
-volta, lê as marcas e continua, porque toda a memória dele está no banco de dados. Em produção, uma ferramenta como o
-Kubernetes o reinicia. Você também poderia capturar a exceção, escrevê-la no log e tentar de novo na próxima passada, para
-que uma queda curta do banco nem pare o programa.
-
-## Só um pode rodar {#only-one-may-run}
+## Só um deve rodar {#only-one-should-run}
 
 Suponha que você inicie dois Promotion workers. Os dois leem a lista, os dois veem que chegou a hora da oferta do
-`MG-001`, e os dois a marcam e enviam a mensagem. A marca não impede isso, porque o segundo worker leu a lista antes de o
-primeiro gravar nela. O Product worker recusa a segunda mensagem, já que a essa altura o produto está em oferta. O Tagging
-worker não confere, e o produto pode acabar com duas etiquetas Save.
+`MG-001`, e os dois enviam a mensagem e gravam a marca. A marca não impede isso, porque o segundo worker leu a lista
+antes de o primeiro gravar nela. A loja continua certa, porque os consumidores lidam com a repetição. Mas toda oferta
+começa com um erro no log do Product worker, e a segunda cópia não faz nenhum trabalho útil.
 
 Então este programa roda uma vez só. Dois jeitos comuns de permitir mais:
 
-- **Reivindicar antes de agir.** Um comando no banco diz "ponha a marca, se ela ainda não existir" e informa se mudou
-  alguma coisa. Só o worker que fez a mudança envia a mensagem.
+- **Reivindicar antes de agir.** Um comando no banco diz "esta é minha, se ainda não for de ninguém" e informa se mudou
+  alguma coisa. Só o worker que fez a mudança envia a mensagem. A reivindicação precisa de um prazo, para que outra
+  cópia assuma quando a vencedora para antes de enviar.
 - **Eleger um líder.** As cópias combinam que uma delas trabalha e as outras ficam de prontidão, por exemplo com um
   registro no banco que precisa ser renovado a cada poucos segundos.
 

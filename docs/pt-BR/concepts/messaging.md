@@ -169,19 +169,19 @@ tem consequências:
 
 - **Um worker que para perde a sua fila.** As mensagens que esperavam são apagadas junto, e também aquela em que ele
   estava trabalhando.
-- **Enquanto ele está fora, as mensagens dele não vão a lugar nenhum.** A exchange não acha uma fila que combine e joga a
-  mensagem fora. Quem envia poderia pedir para ser avisado, com uma opção chamada `mandatory`. Este código a define como
-  `false`.
+- **Enquanto ele está fora, as mensagens dele não vão a lugar nenhum.** A exchange não acha uma fila que combine e joga
+  a mensagem fora. Quem envia poderia pedir para ser avisado, com uma opção chamada `mandatory`. Este código a define
+  como `false`.
 - **Uma segunda cópia do mesmo programa não consegue escutar.** Ela declararia uma fila com o mesmo nome, e o RabbitMQ
-  recusa, porque a fila pertence a outra conexão. A recusa é capturada e vai para o log como "There was an error while
-  subscribing to RabbitMQ." A segunda cópia continua rodando e não faz nada.
+  recusa, porque a fila pertence a outra conexão. A segunda cópia então para ao iniciar, com a resposta do RabbitMQ,
+  `RESOURCE_LOCKED`, no log.
 
 A mesma linha cria todas as cinco filas, então o último ponto vale para a Product API e para os dois workers.
 
 Para a Product API, as opções são uma escolha razoável. A única mensagem dela quer dizer "mande os navegadores
-atualizarem", e uma antiga não vale nada. Para os workers o preço é maior. O Promotion worker anota que uma oferta foi
-anunciada e então envia a mensagem. Se o Product worker está reiniciando nesse momento, a oferta nunca chega ao preço, e
-nada tenta de novo.
+atualizarem", e uma antiga não vale nada. Para os workers o preço é maior. O Promotion worker envia a mensagem que
+começa uma oferta, e o RabbitMQ confirma que está com ela. A confirmação chega mesmo que o Product worker esteja
+reiniciando nesse momento e não tenha fila. A oferta então nunca chega ao preço, e nada tenta de novo.
 
 Também pode acontecer no início. Todos os workers iniciam juntos. Se o Promotion worker faz a primeira passada antes de os
 outros dois terem declarado as suas filas, as mensagens dessa passada são jogadas fora.
@@ -192,24 +192,29 @@ consumidores. O programa segue sem reiniciar. A fila que ele recebe de volta é 
 com a conexão antiga.
 :::
 
-::: details Uma mensagem que para a sua fila
-O consumidor tem uma saída sem resposta. Se o corpo de uma mensagem é a palavra JSON `null`, o código escreve no log
-"Received an empty message." e volta, sem ack nem nack. O RabbitMQ continua esperando a resposta, e com prefetch 1 não
-entrega mais nada dessa fila até o programa reiniciar. O remetente do próprio projeto nunca envia um corpo assim. Quem
-publicar um à mão pela página de administração do RabbitMQ vai esbarrar nisso.
+::: details Por que toda mensagem precisa de uma resposta
+O RabbitMQ espera um ack ou um nack, e com prefetch 1 não entrega mais nada daquela fila até receber um. Por isso o
+consumidor responde em todos os casos, mesmo quando a mensagem não traz nada. Se o corpo é a palavra JSON `null`, o
+código trata isso como um erro, "The message is empty.", e envia um nack. O remetente do próprio projeto nunca envia um
+corpo assim, mas alguém pode publicar um à mão pela página de administração do RabbitMQ.
 :::
 
 ## No máximo uma vez {#at-most-once}
 
-Juntando tudo, cada mensagem é tratada uma vez ou nenhuma. Essa promessa se chama
-[entrega no máximo uma vez](https://www.rabbitmq.com/docs/reliability) (at-most-once). Ela tem um lado agradável: nenhum
-handler precisa se preocupar em ver a mesma mensagem duas vezes. O lado desagradável é que um trabalho pode nunca ser
-feito, e nenhum erro aparece para ninguém além do log.
+Juntando tudo, cada worker trata uma mensagem uma vez ou nenhuma, desde que ela seja enviada uma vez. Essa promessa se
+chama [entrega no máximo uma vez](https://www.rabbitmq.com/docs/reliability) (at-most-once). O lado desagradável dela é
+que um trabalho pode nunca ser feito, e nenhum erro aparece para ninguém além do log.
 
-A maioria dos sistemas que mudam dados quer a promessa contrária, pelo menos uma vez. Aí nada se perde, e os handlers
-precisam lidar com duplicatas. Para isso são necessárias filas duráveis, mensagens marcadas como persistentes, uma
-confirmação para quem envia e uma fila de dead letters. [Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) faz
-essas mudanças uma a uma.
+A primeira parte do caminho é mais protegida. Quem envia espera até o RabbitMQ
+[confirmar](https://www.rabbitmq.com/docs/confirms#publisher-confirms) que está com a mensagem. Se isso falha, o
+Promotion worker a envia de novo na próxima passada. De vez em quando ele envia uma duas vezes, quando não conseguiu
+anotar que a primeira saiu. Essa é a promessa contrária, **pelo menos uma vez** (at-least-once), e é por causa dela que
+os workers precisam lidar com uma repetição. [Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts) mostra
+como eles fazem isso.
+
+A maioria dos sistemas que mudam dados quer pelo menos uma vez no caminho inteiro. Aí nada se perde. Para isso também
+são necessárias filas duráveis, mensagens marcadas como persistentes e uma fila de dead letters.
+[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) faz essas mudanças uma a uma.
 
 Para uma loja de demonstração na sua própria máquina, a versão simples tem uma vantagem real. Todo início começa com filas
 vazias, e nada do experimento de ontem atrapalha.

@@ -21,6 +21,12 @@ internal sealed class AddPromotionTagsCommandHandler(ITagRepository tagRepositor
         var productTag = await _tagRepository.GetByStockcodeAsync(request.Stockcode, cancellationToken)
             ?? new ProductTag(request.Stockcode, []);
 
+        // The scheduler can publish the same promotion twice.
+        if (productTag.Tags.Any(tag => tag.PromotionId == request.PromotionId))
+        {
+            return;
+        }
+
         productTag.AddSaveTag(request.PromotionId, request.Price, request.PromotionalPrice);
 
         if (request.EndDate.Subtract(DateTimeOffset.UtcNow).Days <= FlashDealDurationInDays)

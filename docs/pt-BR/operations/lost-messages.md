@@ -2,7 +2,7 @@
 
 ::: tip Em resumo
 Uma oferta começa ou termina quando dois workers recebem, cada um, uma mensagem. Neste projeto uma mensagem pode se
-perder, e nada a envia de novo. Aí uma oferta nunca aparece, ou nunca vai embora. Esta página mostra as quatro formas de
+perder, e nada a envia de novo. Aí uma oferta nunca aparece, ou nunca vai embora. Esta página mostra as três formas de
 isso acontecer, como ver qual worker perdeu o quê e como consertar à mão.
 :::
 
@@ -15,21 +15,23 @@ continuam a $9.00, hoje e no mês que vem.
 Ninguém cometeu um erro que você possa apontar. O aviso foi dado, e o calendário confirma. Você só descobre olhando a
 prateleira.
 
-## Quatro formas de perder uma {#four-ways-to-lose-one}
+## Três formas de perder uma {#three-ways-to-lose-one}
 
 | Como | O que se perde |
 |---|---|
 | **O worker não estava lá.** Uma fila só vive enquanto o worker dela está conectado. O RabbitMQ descarta uma mensagem que não encontra fila, e não conta a quem a enviou | Toda mensagem enviada enquanto o worker está fora |
 | **A fila sumiu com mensagens dentro.** O worker parou, a conexão dele caiu ou o RabbitMQ reiniciou | O que estava esperando, e a mensagem que estava sendo tratada |
 | **O handler falhou.** O worker diz ao RabbitMQ para descartar a mensagem, e não há uma [fila de dead letter](https://www.rabbitmq.com/docs/dlx), um lugar para mensagens que falharam | Essa mensagem, para esse worker |
-| **Ela nunca foi enviada.** O Promotion worker primeiro marca a promoção e depois publica. O RabbitMQ estava fora do ar, ou o programa parou no meio | Essa mensagem, para os dois workers |
 
-Cada worker tem as suas próprias filas, então nos três primeiros casos um deles pode perder uma mensagem que o outro
-recebeu.
+Cada worker tem as suas próprias filas, então um deles pode perder uma mensagem que o outro recebeu.
 
-Isso se chama entrega **no máximo uma vez** (at most once): uma mensagem chega uma vez ou não chega. Os padrões da
-biblioteca para uma fila declarada só com o nome levam a isso, e
+Isso se chama entrega **no máximo uma vez** (at most once): uma mensagem enviada uma vez chega uma vez ou não chega. Os
+padrões da biblioteca para uma fila declarada só com o nome levam a isso, e
 [O código de mensageria](/pt-BR/services/messaging-library) passa por eles.
+
+Uma mensagem que nunca foi enviada não está na lista. O Promotion worker espera até o RabbitMQ confirmar uma mensagem, e
+só depois marca a promoção. Se o RabbitMQ está fora do ar, a promoção fica sem marca, e a próxima passada
+[tenta de novo](/pt-BR/services/promotion-worker#publish-first-then-mark).
 
 ::: details A única mensagem que pode se perder
 `ProductChangedMessage` diz à Product API para avisar as vitrines. Se ela se perde, os dados continuam certos, e uma
@@ -63,16 +65,16 @@ alguns segundos antes.
 
 | A promoção | O produto ou as etiquetas | Conclusão |
 |---|---|---|
-| `PublishedDateUtc` é `null` | Qualquer | Ainda não anunciada. Confira se o Promotion worker está rodando |
+| `PublishedDateUtc` é `null` | Qualquer | Ainda não anunciada. Confira se o Promotion worker está rodando, e procure "Promotion pass failed." no log dele |
 | `PublishedDateUtc` preenchido, `PublishedExpiry` é `null`, fim no futuro | O produto tem outro `PromotionId`, ou `null` | O Product worker perdeu o início |
 | O mesmo | Nenhuma etiqueta `Save` com este `PromotionId` | O Tagging worker perdeu o início |
 | `PublishedExpiry` é `true` | O produto ainda tem este `PromotionId` | O Product worker perdeu o fim |
 | `PublishedExpiry` é `true` | Uma etiqueta com este `PromotionId` tem `IsEnabled: true` | O Tagging worker perdeu o fim |
 
-Os logs dizem por quê. No worker que perdeu a mensagem, procure "Error while handling message." por volta daquela hora. Se
-há um erro, o worker recebeu a mensagem e a descartou, e o motivo está na entrada. Se o motivo é uma regra violada, como
-um preço de oferta acima do normal, enviar a mensagem de novo dá o mesmo erro. Se não há nenhuma entrada, a mensagem nunca
-chegou.
+Os logs dizem por quê. No worker que perdeu a mensagem, procure "Error while handling message." por volta daquela hora.
+Se há um erro, o worker recebeu a mensagem e a descartou, e o motivo está na entrada. Se o motivo é uma regra violada,
+como um preço de oferta que não é mais menor que o normal, enviar a mensagem de novo dá o mesmo erro. Se não há nenhuma
+entrada, a mensagem nunca chegou.
 
 [O que vigiar em produção](/pt-BR/beyond/monitoring) tem consultas que procuram em todos os produtos de uma vez.
 
@@ -97,8 +99,8 @@ O conserto certo depende do que se perdeu:
 | Perdido | Por quem | Conserto |
 |---|---|---|
 | O fim | Um dos workers, ou os dois | [Limpe a marca do fim](#a-lost-end-the-sale-stays) |
-| O início | Os dois workers | [Limpe a marca do início](#a-lost-start-the-sale-never-appears) |
-| O início | Só um worker | [Envie a mensagem para esse worker](#only-one-worker-missed-the-start) |
+| O início | Os dois workers, ou só o Product worker | [Limpe a marca do início](#a-lost-start-the-sale-never-appears) |
+| O início | Só o Tagging worker | [Envie a mensagem para esse worker](#only-the-tagging-worker-missed-the-start) |
 
 Antes de começar, confira se os três workers estão rodando e se as cinco filas existem na página de gerenciamento do
 RabbitMQ. Do contrário, a mensagem repetida também se perde.
@@ -120,31 +122,28 @@ ele registra um aviso e não mexe nessa oferta.
 
 ### Um início perdido: a oferta nunca aparece {#a-lost-start-the-sale-never-appears}
 
-Se **os dois** workers perderam o início, limpe a outra marca:
+Se os dois workers perderam o início, ou só o Product worker, limpe a outra marca:
 
 ```js
 db.Promotions.updateOne({ _id: "<promotion id>" }, { $set: { PublishedDateUtc: null } })
 ```
 
-A próxima passada anuncia a oferta, desde que o fim dela ainda esteja por vir.
+A próxima passada anuncia a oferta para os dois workers, desde que o fim dela ainda esteja por vir. Se o Tagging worker
+recebeu a mensagem da primeira vez, o produto já tem as etiquetas desta promoção, e ele não acrescenta nada.
 
-::: warning Só faça isso se o produto não estiver em oferta
-Suponha que só o Tagging worker perdeu o início e que o produto já tem o preço de oferta. Se você limpar
-`PublishedDateUtc` agora, o Promotion worker vê uma promoção não anunciada e um produto em oferta, então espera. Além
-disso, ele só anuncia o fim de promoções que têm a marca. Então essa oferta nunca terminaria. Se isso já aconteceu, volte
-a colocar uma data em `PublishedDateUtc`, por exemplo `new Date()`.
+::: details Por que isso não traz de volta um selo perdido
+Suponha que só o Tagging worker perdeu o início, então o produto já tem o preço de oferta. Se você limpar
+`PublishedDateUtc` agora, a próxima passada encontra no produto a oferta desta mesma promoção. Ela entende isso como
+prova de que o início foi anunciado, grava a marca de novo e não envia nada. O selo continua faltando, e nada se quebra.
 :::
 
-### Só um worker perdeu o início {#only-one-worker-missed-the-start}
+### Só o Tagging worker perdeu o início {#only-the-tagging-worker-missed-the-start}
 
-Envie a mensagem de novo, só para esse worker. Anunciá-la aos dois daria um segundo selo a um produto que já tem um selo
-**Save**.
+Envie a mensagem de novo, só para esse worker.
 
 1. Abra a página de gerenciamento do RabbitMQ em `http://localhost:45672` e faça login como descreve
    [Olhe por dentro](/pt-BR/run/look-inside).
-2. Em **Queues and Streams**, abra a fila do worker que perdeu a mensagem:
-   `productdetails-worker/promotion.product_promotion_message` para o preço, ou
-   `tagging-worker/promotion.product_promotion_message` para as etiquetas.
+2. Em **Queues and Streams**, abra a fila `tagging-worker/promotion.product_promotion_message`.
 3. Em **Publish message**, coloque isto em **Payload**, com os valores da sua promoção, e publique:
 
 ```json
@@ -157,12 +156,11 @@ Envie a mensagem de novo, só para esse worker. Anunciá-la aos dois daria um se
 }
 ```
 
-`Price` é o preço **normal**, então use o `WasPrice` se o produto já está em oferta. Os nomes precisam ser escritos
+`Price` é o preço **normal**. O produto está em oferta, então use o `WasPrice` dele. Os nomes precisam ser escritos
 exatamente assim. Faça isso só enquanto o fim estiver por vir. A promoção ainda tem a marca, então o fim será anunciado
 normalmente.
 
-Se só falta o selo, há um caminho sem nada disso: clique em **Stop**, espere o preço normal voltar e crie a promoção de
-novo.
+Há também um caminho sem nada disso: clique em **Stop**, espere o preço normal voltar e crie a promoção de novo.
 
 ### Comece do zero {#start-over}
 
@@ -172,11 +170,10 @@ fazem o mesmo caminho de qualquer outra, então os workers precisam estar rodand
 
 ## Como evitar {#preventing-it}
 
-Consertar à mão serve para uma oferta em uma máquina. Uma loja de verdade mudaria três coisas: filas que ficam quando um
-worker está fora, uma segunda tentativa quando um handler falha, e uma marca que só é gravada depois que a mensagem saiu
-com segurança.
-[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) cobre as duas primeiras, e
-[O outbox](/pt-BR/beyond/outbox), a terceira.
+Consertar à mão serve para uma oferta em uma máquina. Uma loja de verdade mudaria duas coisas: filas que ficam quando um
+worker está fora, e uma segunda tentativa quando um handler falha.
+[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) cobre as duas. Uma terceira coisa já existe, uma marca que
+só é gravada depois que a mensagem está segura no RabbitMQ. [O outbox](/pt-BR/beyond/outbox) explica o que ela protege.
 
 <div class="deeper">
 

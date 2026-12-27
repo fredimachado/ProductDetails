@@ -27,10 +27,9 @@ Embaixo do título **Music gear** há doze produtos.
 
 A vitrine é só isso. Os quadros não são links.
 
-::: details O selo mostra outra moeda
-O texto do selo é escrito pela Product API, que formata o valor com as configurações regionais da máquina onde ela roda.
-Os preços são formatados pela página web, sempre com um cifrão de dólar. Numa máquina em português do Brasil, por
-exemplo, o selo diz "R$" ao lado de um preço em "$". Os números são os mesmos.
+::: details Quem escreve o texto do selo
+O texto do selo vem da Product API, e os preços são formatados pela página web. Os dois sempre usam um cifrão de dólar e
+um ponto antes dos centavos, seja qual for o idioma do seu computador. Por isso o selo combina com o preço ao lado dele.
 :::
 
 ## 2. Faça login na área Admin {#_2-log-in-to-the-admin-area}

@@ -13,11 +13,11 @@ you know what to expect and what to do.
 | [Promotion worker](#promotion-worker) | Sales neither start nor end | It catches up |
 | [Product worker](#product-worker) | Sales start and end without changing the price | **Missed prices stay wrong** |
 | [Tagging worker](#tagging-worker) | Prices change, badges do not | **Missed badges stay wrong** |
-| [RabbitMQ](#rabbitmq) | Sales neither start nor end | **Start the Promotion worker again.** One sale may need a repair |
-| [MongoDB](#mongodb) | Nearly everything fails | **Start the Promotion worker again** |
+| [RabbitMQ](#rabbitmq) | Sales neither start nor end | Sales that were due follow. **A worker that reconnects late misses them** |
+| [MongoDB](#mongodb) | Nearly everything fails | Sales that were due follow. **A message that was being handled is lost** |
 | Web app | The pages do not load. Pages that are open still work | Fine at once |
 
-Rows in bold need a person. [Lost messages](/operations/lost-messages) has the repairs.
+What is in bold needs a person. [Lost messages](/operations/lost-messages) has the repairs.
 
 ## Why some parts catch up and others do not
 
@@ -71,16 +71,17 @@ planned start and end on time, because they are in the database.
 **When it is back.** Its first pass finds everything that became due. It announces the overdue ends first and then the
 starts whose period is still running. A sale whose whole period passed in the meantime never happens.
 
-This worker is also the one most likely to stop by itself, because an error in a pass ends the program. If sales have
-stopped moving, look at its state on the dashboard first.
+An error does not stop this worker. A pass that fails leaves "Promotion pass failed." in its log, with the reason, and
+the next pass starts after the usual pause. If sales have stopped moving although the worker is running, look for that
+line first.
 
 ## Product worker
 
 **What people see.** A sale that starts gets its **Save** badge and keeps the regular price. A sale that ends loses its
 badge and **keeps the sale price**.
 
-**Why it does not heal.** The Promotion worker marked the promotion and sent the message once. The worker's queue was
-gone, so RabbitMQ dropped that copy without an error. Nothing sends it again.
+**Why it does not heal.** The Promotion worker sent the message, RabbitMQ confirmed it, and the promotion got its mark.
+The Product worker's queue was gone, so RabbitMQ dropped that copy without an error. Nothing sends it again.
 
 **What to do.** Start the worker, then repair the promotions that changed while it was away. A missed end is the more
 expensive case, because the shop goes on selling too cheaply until somebody notices.
@@ -102,16 +103,20 @@ the Product API signals them directly. Promotions can be created. No sale starts
 - **The Product worker, the Tagging worker and the Product API** lose their connection and keep running. The RabbitMQ
   library [tries to reconnect](https://www.rabbitmq.com/client-libraries/dotnet-api-guide#recovery) every 5 seconds and
   creates the queues again when it succeeds. Messages that were waiting in the old queues are gone.
-- **The Promotion worker** also keeps running, as long as no promotion is due. At the first one that is, it writes the
-  mark in MongoDB, tries to publish, and gets an error. The error ends the program.
+- **The Promotion worker** reconnects in the same way. Until then, every pass in which a promotion is due fails when it
+  publishes. The error goes to the log, nothing is marked, and the next pass tries again.
 
-So of all the promotions that were due, exactly one is marked without having been announced. The others are untouched.
+So no promotion is marked without having been announced. When the connection is back, the next pass announces everything
+that became due in the meantime.
 
-**What to do.**
+**What to do.** Start RabbitMQ. All the programs reconnect without a restart, and their five queues appear again on
+RabbitMQ's management page. Then check the sales that were due during the failure, as
+[Lost messages](/operations/lost-messages#how-to-notice) describes.
 
-1. Start RabbitMQ and wait until the workers have reconnected. Their queues appear on RabbitMQ's management page.
-2. Start the Promotion worker. If you do this before the queues are there, its first messages are lost as well.
-3. Look for the one promotion that was marked, as [Lost messages](/operations/lost-messages#how-to-notice) describes.
+The check is needed because each program reconnects at its own moment. If the Promotion worker is back a few seconds
+before the Tagging worker, it announces a sale that the Tagging worker has no queue for yet. RabbitMQ confirms the
+message and drops that copy. If you want to be sure, stop the Promotion worker before you start RabbitMQ, and start it
+again when all five queues are there.
 
 ## MongoDB
 
@@ -120,13 +125,16 @@ So of all the promotions that were due, exactly one is marked without having bee
 it gives up. GraphQL has its own time limit for a request, also 30 seconds, and then answers with status 500 and the
 message "The request exceeded the configured timeout of `00:00:30`."
 
-**What happens inside.** The Promotion worker cannot read the promotions. After about 30 seconds the error ends its
-program. It had marked nothing, so nothing is lost. The Product API goes on running, and its `/health` address still
-says `Healthy`, because no health check asks MongoDB. If one of the other workers is handling a message at that moment,
-it fails, and the message is dropped.
+**What happens inside.** The Promotion worker cannot read the promotions. After about 30 seconds the pass fails, the
+error goes to the log, and the worker tries again. If MongoDB goes away just after a message was published, the mark is
+missing, and a later pass sets it or announces the promotion a second time. Both are harmless.
 
-**What to do.** Start MongoDB, then start the Promotion worker. The APIs and the other workers use the database again
-by themselves. Then check the promotions that changed around the time of the failure.
+The Product API goes on running, and its `/health` address still says `Healthy`, because no health check asks MongoDB.
+If the Product worker or the Tagging worker is handling a message at that moment, the handler fails, and the message is
+dropped.
+
+**What to do.** Start MongoDB. All the programs use the database again by themselves. Then check the promotions that
+changed around the time of the failure.
 
 ## When a handler throws
 
@@ -136,12 +144,13 @@ the causes that the code can produce:
 
 | Cause | Price | Tags |
 |---|---|---|
-| The sale price is not below the regular price. The Admin form checks this, the Promotion API does not | Refused | Refused |
+| The sale price is not below the regular price. The Promotion API checks this at creation, but the regular price can drop before the sale starts | Refused | Refused |
+| The Promotion worker announced the same promotion twice | The repeat is refused | The repeat changes nothing |
 | Two overlapping promotions were created at the same instant | The second is refused | Both are added |
 | MongoDB did not answer | Not changed | Not changed |
 | RabbitMQ went away after the change was saved | Changed, open pages not told | Changed, open pages not told |
 
-In the first two rows the message deserved to be dropped. In the third, a second try would have worked, and there is
+In the first three rows the message deserved to be dropped. In the fourth, a second try would have worked, and there is
 none. [Messages that survive](/beyond/durable-messaging) shows how to add it.
 
 ::: details Why a refused promotion causes a second error later
@@ -152,9 +161,10 @@ MG-002." This one is harmless. Look further back in the log for the error at the
 
 ## When everything starts at once
 
-Aspire starts the three workers together, as soon as MongoDB and RabbitMQ are ready. The Promotion worker makes its first
-pass right away. If a sale ended while the whole shop was off, its end is announced in that pass, and the other two may
-not have created their queues yet. Then the message is lost, although nothing failed.
+Aspire starts the three workers together, as soon as MongoDB and RabbitMQ are ready and the migration job has finished.
+The Promotion worker makes its first pass right away. If a sale ended while the whole shop was off, its end is announced
+in that pass, and the other two may not have created their queues yet. RabbitMQ then confirms the message and drops it,
+so it is lost, although nothing failed.
 
 It is a matter of moments, and it will not happen every time. If you start the shop in the morning and last night's sale
 is still on the shelf, this is the likely reason. The sample data makes it easy to meet, because three of its sales end

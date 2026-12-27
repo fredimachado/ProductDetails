@@ -61,6 +61,9 @@ RuleFor(x => x.Stockcode)
     .MinimumLength(2)
     .MaximumLength(10);
 // ...
+RuleFor(x => x.Image)
+    .NotEmpty();
+
 RuleFor(x => x.Price)
     .GreaterThan(0);
 ```
@@ -70,8 +73,8 @@ RuleFor(x => x.Price)
 | `stockcode` | 2 to 10 characters |
 | `name` | 2 to 50 characters |
 | `description` | 2 to 2000 characters |
+| `image` | Not empty |
 | `price` | More than 0 |
-| `image` | No rule |
 
 These are the rules for adding and editing a product. The two tag endpoints only want a `stockcode` that is not empty and
 a `category` that an admin may set.
@@ -89,8 +92,9 @@ answer to a tag that an admin may not assign:
 }
 ```
 
-`image` is the first part of a file name in the web app, such as `cable` for `cable-sm.png`. Nothing checks it, and the
-API cannot know which files the web app has. A wrong name is saved and gives a tile with a broken picture. The Admin
+`image` is the first part of a file name in the web app, such as `cable` for `cable-sm.png`. It must not be empty,
+because the GraphQL schema promises an image for every product. One product without it would break the whole list. The
+API cannot know which files the web app has, so a wrong name is saved and gives a tile with a broken picture. The Admin
 form avoids that by offering a list of the names that exist.
 
 ## Adding a product

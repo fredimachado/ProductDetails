@@ -13,11 +13,11 @@ fazer.
 | [Promotion worker](#promotion-worker) | As ofertas não começam nem terminam | Ele se atualiza |
 | [Product worker](#product-worker) | As ofertas começam e terminam sem mudar o preço | **Os preços perdidos continuam errados** |
 | [Tagging worker](#tagging-worker) | Os preços mudam, os selos não | **Os selos perdidos continuam errados** |
-| [RabbitMQ](#rabbitmq) | As ofertas não começam nem terminam | **Inicie o Promotion worker de novo.** Uma oferta pode precisar de conserto |
-| [MongoDB](#mongodb) | Quase tudo falha | **Inicie o Promotion worker de novo** |
+| [RabbitMQ](#rabbitmq) | As ofertas não começam nem terminam | As ofertas que venceram seguem. **Um worker que reconecta tarde as perde** |
+| [MongoDB](#mongodb) | Quase tudo falha | As ofertas que venceram seguem. **Uma mensagem que estava sendo tratada se perde** |
 | Aplicação web | As páginas não carregam. As que já estão abertas funcionam | Tudo certo na hora |
 
-As linhas em negrito precisam de uma pessoa. [Mensagens perdidas](/pt-BR/operations/lost-messages) tem os consertos.
+O que está em negrito precisa de uma pessoa. [Mensagens perdidas](/pt-BR/operations/lost-messages) tem os consertos.
 
 ## Por que algumas partes se atualizam e outras não {#why-some-parts-catch-up-and-others-do-not}
 
@@ -71,16 +71,17 @@ continuam. O **Stop** é aceito e ainda não tem efeito visível.
 **Quando volta.** A primeira passada encontra tudo o que venceu. Ele anuncia primeiro os encerramentos atrasados e depois
 os inícios cujo período ainda está correndo. Uma oferta cujo período inteiro passou nesse meio-tempo nunca acontece.
 
-Este worker também é o que tem mais chance de parar sozinho, porque um erro em uma passada encerra o programa. Se as
-ofertas pararam de andar, olhe primeiro o estado dele no painel.
+Um erro não para este worker. Uma passada que falha deixa "Promotion pass failed." no log dele, com o motivo, e a
+próxima passada começa depois da pausa de sempre. Se as ofertas pararam de andar embora o worker esteja rodando, procure
+primeiro essa linha.
 
 ## Product worker {#product-worker}
 
 **O que as pessoas veem.** Uma oferta que começa ganha o selo **Save** e mantém o preço normal. Uma oferta que termina
 perde o selo e **mantém o preço de oferta**.
 
-**Por que não se resolve sozinho.** O Promotion worker marcou a promoção e enviou a mensagem uma vez. A fila do worker não
-existia, então o RabbitMQ descartou aquela cópia sem erro. Nada a envia de novo.
+**Por que não se resolve sozinho.** O Promotion worker enviou a mensagem, o RabbitMQ a confirmou, e a promoção ganhou a
+marca. A fila do Product worker não existia, então o RabbitMQ descartou aquela cópia sem erro. Nada a envia de novo.
 
 **O que fazer.** Inicie o worker e depois conserte as promoções que mudaram enquanto ele estava fora. Um encerramento
 perdido é o caso mais caro, porque a loja continua vendendo barato demais até alguém perceber.
@@ -102,18 +103,20 @@ porque a Product API as avisa diretamente. Dá para criar promoções. Nenhuma o
 - **O Product worker, o Tagging worker e a Product API** perdem a conexão e continuam rodando. A biblioteca do RabbitMQ
   [tenta reconectar](https://www.rabbitmq.com/client-libraries/dotnet-api-guide#recovery) a cada 5 segundos e recria as
   filas quando consegue. As mensagens que esperavam nas filas antigas se perderam.
-- **O Promotion worker** também continua rodando, enquanto nenhuma promoção vencer. Na primeira que vence, ele grava a
-  marca no MongoDB, tenta publicar e recebe um erro. O erro encerra o programa.
+- **O Promotion worker** reconecta do mesmo jeito. Até lá, toda passada em que uma promoção vence falha na hora de
+  publicar. O erro vai para o log, nada é marcado, e a próxima passada tenta de novo.
 
-Então, de todas as promoções que venceram, exatamente uma fica marcada sem ter sido anunciada. As outras ficam intactas.
+Então nenhuma promoção fica marcada sem ter sido anunciada. Quando a conexão volta, a próxima passada anuncia tudo o que
+venceu nesse meio-tempo.
 
-**O que fazer.**
+**O que fazer.** Inicie o RabbitMQ. Todos os programas reconectam sem reiniciar, e as cinco filas deles aparecem de novo
+na página de gerenciamento do RabbitMQ. Depois confira as ofertas que venceram durante a falha, como descreve
+[Mensagens perdidas](/pt-BR/operations/lost-messages#how-to-notice).
 
-1. Inicie o RabbitMQ e espere até os workers reconectarem. As filas deles aparecem na página de gerenciamento do RabbitMQ.
-2. Inicie o Promotion worker. Se você fizer isso antes de as filas existirem, as primeiras mensagens dele também se
-   perdem.
-3. Procure a única promoção que foi marcada, como descreve
-   [Mensagens perdidas](/pt-BR/operations/lost-messages#how-to-notice).
+Conferir é necessário porque cada programa reconecta em um momento próprio. Se o Promotion worker volta alguns segundos
+antes do Tagging worker, ele anuncia uma oferta para a qual o Tagging worker ainda não tem fila. O RabbitMQ confirma a
+mensagem e descarta aquela cópia. Se você quer ter certeza, pare o Promotion worker antes de iniciar o RabbitMQ, e
+inicie-o de novo quando as cinco filas estiverem lá.
 
 ## MongoDB {#mongodb}
 
@@ -122,13 +125,17 @@ na hora. O [driver do MongoDB](https://www.mongodb.com/docs/drivers/csharp/curre
 segundos antes de desistir. O GraphQL tem o seu próprio limite de tempo para uma requisição, também de 30 segundos, e
 então responde com status 500 e a mensagem "The request exceeded the configured timeout of `00:00:30`."
 
-**O que acontece por dentro.** O Promotion worker não consegue ler as promoções. Depois de cerca de 30 segundos, o erro
-encerra o programa. Ele não tinha marcado nada, então nada se perdeu. A Product API continua rodando, e o endereço
-`/health` dela ainda diz `Healthy`, porque nenhuma verificação de saúde consulta o MongoDB. Se um dos outros workers
-está tratando uma mensagem nesse momento, ele falha, e a mensagem é descartada.
+**O que acontece por dentro.** O Promotion worker não consegue ler as promoções. Depois de cerca de 30 segundos a
+passada falha, o erro vai para o log, e o worker tenta de novo. Se o MongoDB cai logo depois de uma mensagem ser
+publicada, a marca fica faltando, e uma passada posterior a grava ou anuncia a promoção uma segunda vez. As duas coisas
+são inofensivas.
 
-**O que fazer.** Inicie o MongoDB e depois o Promotion worker. As APIs e os outros workers voltam a usar o banco sozinhos.
-Depois confira as promoções que mudaram por volta da hora da falha.
+A Product API continua rodando, e o endereço `/health` dela ainda diz `Healthy`, porque nenhuma verificação de saúde
+consulta o MongoDB. Se o Product worker ou o Tagging worker está tratando uma mensagem nesse momento, o handler falha, e
+a mensagem é descartada.
+
+**O que fazer.** Inicie o MongoDB. Todos os programas voltam a usar o banco sozinhos. Depois confira as promoções que
+mudaram por volta da hora da falha.
 
 ## Quando um handler lança uma exceção {#when-a-handler-throws}
 
@@ -138,12 +145,13 @@ código pode produzir:
 
 | Causa | Preço | Etiquetas |
 |---|---|---|
-| O preço de oferta não é menor que o preço normal. O formulário da área Admin confere isso, a Promotion API não | Recusado | Recusadas |
+| O preço de oferta não é menor que o preço normal. A Promotion API confere isso na criação, mas o preço normal pode baixar antes de a oferta começar | Recusado | Recusadas |
+| O Promotion worker anunciou a mesma promoção duas vezes | A repetição é recusada | A repetição não muda nada |
 | Duas promoções sobrepostas foram criadas no mesmo instante | A segunda é recusada | As das duas são colocadas |
 | O MongoDB não respondeu | Não muda | Não mudam |
 | O RabbitMQ caiu depois de a mudança ser gravada | Muda, sem aviso às páginas abertas | Mudam, sem aviso às páginas abertas |
 
-Nas duas primeiras linhas, a mensagem merecia ser descartada. Na terceira, uma segunda tentativa teria funcionado, e ela
+Nas três primeiras linhas, a mensagem merecia ser descartada. Na quarta, uma segunda tentativa teria funcionado, e ela
 não existe. [Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) mostra como acrescentá-la.
 
 ::: details Por que uma promoção recusada causa um segundo erro mais tarde
@@ -154,9 +162,10 @@ product MG-002." Esta é inofensiva. Procure mais atrás no log o erro do iníci
 
 ## Quando tudo inicia ao mesmo tempo {#when-everything-starts-at-once}
 
-O Aspire inicia os três workers juntos, assim que o MongoDB e o RabbitMQ estão prontos. O Promotion worker faz a primeira
-passada imediatamente. Se uma oferta terminou enquanto a loja inteira estava desligada, o fim dela é anunciado nessa
-passada, e os outros dois talvez ainda não tenham criado as filas. Aí a mensagem se perde, embora nada tenha falhado.
+O Aspire inicia os três workers juntos, assim que o MongoDB e o RabbitMQ estão prontos e o job de migração terminou. O
+Promotion worker faz a primeira passada imediatamente. Se uma oferta terminou enquanto a loja inteira estava desligada,
+o fim dela é anunciado nessa passada, e os outros dois talvez ainda não tenham criado as filas. O RabbitMQ então
+confirma a mensagem e a descarta, e ela se perde, embora nada tenha falhado.
 
 É uma questão de instantes, e não vai acontecer sempre. Se você inicia a loja de manhã e a oferta de ontem à noite ainda
 está na prateleira, esta é a causa provável. Com os dados de exemplo é fácil encontrar esse caso, porque três das ofertas

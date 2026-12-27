@@ -81,24 +81,25 @@ Each line adds one block:
 When the program runs, it first connects to RabbitMQ, then checks that MongoDB answers, then creates its queue, and only
 then opens the web server that accepts requests. So nobody can ask for products before the database answered once.
 
-It refuses to start when something it needs is missing:
+It refuses to start when something it needs is not there:
 
-| What is missing | What happens |
+| The problem | What happens |
 |---|---|
 | `ADMIN_JWT_SIGNING_KEY` is not set, or is shorter than 32 bytes | An `InvalidOperationException` that names the variable, before anything else runs |
 | RabbitMQ does not answer | Up to five more tries, with a longer pause before each one, then the start fails |
 | MongoDB does not answer | The start fails after about 30 seconds, the MongoDB driver's default wait |
+| Another copy of the API already has the queue | The start fails with `RESOURCE_LOCKED`, RabbitMQ's answer for a queue that belongs to somebody else |
 
 A missing admin password is not on that list. Without `ADMIN_PASSWORD` the API starts, and nobody can log in. That is
 the read-only mode described in [Login](/services/api/login).
 
-::: details Deeper: the one failure that does not stop the start
-If the connection to RabbitMQ works but the subscription does not, the API logs "There was an error while subscribing
-to RabbitMQ." and starts anyway. It never tries again. Everything works except one thing: storefronts no longer hear
-about changes made by the workers.
+::: details Deeper: why the API stops when it cannot listen
+Without its queue the API could still answer every request. Only one thing would be missing: storefronts would no longer
+hear about changes made by the workers. A fault like that can stay unnoticed for days. So the code lets the error
+through, and the program stops with the reason in its log.
 
-This happens when a second copy of the API starts next to the first. The queue belongs to the first copy's connection,
-and RabbitMQ refuses to share it. [More than one instance](/beyond/scaling) explains what a real system does.
+You meet this when a second copy of the API starts next to the first. The queue belongs to the first copy's connection,
+and RabbitMQ refuses to share it.
 :::
 
 ## What a request passes on its way in
@@ -151,6 +152,9 @@ exception handler sorts them from everything else:
 }
 ```
 
+The answer's type is `application/problem+json`, the one for errors. [REST endpoints](/concepts/rest-apis) says more
+about it.
+
 A broken rule always gets 400, also for a product that does not exist, where many APIs would answer 404. The handler is
 shared with the Promotion API:
 [`ExceptionHandlerExtensions.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/ExceptionHandlerExtensions.cs).
@@ -173,8 +177,9 @@ console. The setup code above that line still runs first, so the signing key mus
 ## One copy only
 
 Run a single Product API. Its queue in RabbitMQ is **exclusive**: only the connection that made it may use it, and it
-disappears when that connection closes. The signal also reaches only browsers connected to the copy that sends it. A
-real system needs both solved before it adds a second copy, and [More than one instance](/beyond/scaling) shows how.
+disappears when that connection closes. So a second copy stops at startup. The signal also reaches only browsers
+connected to the copy that sends it. A real system needs both solved before it adds a second copy, and
+[More than one instance](/beyond/scaling) shows how.
 
 <div class="deeper">
 

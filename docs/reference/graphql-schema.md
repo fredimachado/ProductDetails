@@ -184,8 +184,8 @@ While the product has a `wasPrice`, the API ignores the stored amount and works 
 answer. If an admin raises the regular price during a sale, the sticker is right at once. If the tag arrives before the
 price has changed, `wasPrice` is still `null` and the stored amount is used.
 
-The currency sign and the decimal separator in `text` follow the language settings of the machine the API runs on.
-`Save $1.60` is what an English (United States) machine gives.
+`text` always has a dollar sign, a comma between the thousands and a point before the cents, as in `Save $1,234.50`. The
+language settings of the machine the API runs on do not change it.
 :::
 
 ## Sending a query

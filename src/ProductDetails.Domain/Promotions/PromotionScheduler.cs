@@ -25,22 +25,35 @@ public sealed class PromotionScheduler(
         {
             logger.LogInformation("Publishing expired promotion: {@Promotion}", promotion);
 
-            await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
+            // Publish first: if marking fails, the next pass publishes again. The other order would lose the message.
             await publisher.Publish(new ProductPromotionExpiredMessage(promotion.PromotionId!, promotion.Stockcode));
+            await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
         }
     }
 
     private async Task PublishStartedPromotions(DateTimeOffset nowUtc, CancellationToken cancellationToken)
     {
-        // A promotion that ended before it was ever applied (the worker was down) stays unapplied.
         var unpublished = await promotionRepository.GetUnpublishedPromotionsAsync(cancellationToken);
 
-        foreach (var promotion in unpublished.Where(p => p.IsRunningAt(nowUtc)))
+        foreach (var promotion in unpublished.Where(p => p.StartDateUtc <= nowUtc))
         {
             var product = await productRepository.GetByStockcodeAsync(promotion.Stockcode, cancellationToken);
             if (product == null)
             {
                 logger.LogWarning("Product with stockcode {Stockcode} not found", promotion.Stockcode);
+                continue;
+            }
+
+            // An earlier pass published it and failed to mark it. Without the mark, the sale would never expire.
+            if (product.PromotionId == promotion.PromotionId)
+            {
+                await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);
+                continue;
+            }
+
+            // A promotion that ended before it was ever applied (the worker was down) stays unapplied.
+            if (promotion.HasEndedAt(nowUtc))
+            {
                 continue;
             }
 
@@ -55,13 +68,13 @@ public sealed class PromotionScheduler(
 
             logger.LogInformation("Publishing promotion: {@Promotion}", promotion);
 
-            await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);
             await publisher.Publish(new ProductPromotionMessage(
                 promotion.PromotionId!,
                 promotion.Stockcode,
                 product.Price,
                 promotion.PromotionalPrice,
                 promotion.EndDateUtc));
+            await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);
         }
     }
 }

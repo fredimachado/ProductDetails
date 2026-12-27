@@ -43,7 +43,8 @@ If the bread is not on the shelf, ask first whether the baker came in. Open the
 
 ### MongoDB refuses every program
 
-- **Symptom.** The programs stop at the start, and their logs say that the authentication failed.
+- **Symptom.** `mongodb` runs but stays **Unhealthy** on the dashboard. The migration job, the APIs and the workers stay
+  on **Waiting**.
 - **Cause.** Aspire's secrets were deleted and MongoDB's volume was kept. Aspire made a new password, and the
   database still has the old one.
 - **Fix.** Remove the volume as well, which deletes the data. [Reset the data](/operations/reset#everything-from-zero)
@@ -81,11 +82,11 @@ If the bread is not on the shelf, ask first whether the baker came in. Open the
 
 - **Cause, most likely first.**
   1. Ten seconds have not passed yet.
-  2. The Promotion worker is not running. An error with RabbitMQ or MongoDB ends it.
+  2. The Promotion worker is not running, or its passes fail because RabbitMQ or MongoDB is away. Then its log says
+     "Promotion pass failed."
   3. The Product worker was not listening when the sale was announced, or it refused the message.
-- **Fix.** Start the worker that is stopped. In the second case the sale then appears by itself, unless a RabbitMQ
-  failure ended the worker. The first sale that was due then counts as announced and was not. In that case, and in the
-  third, use [Lost messages](/operations/lost-messages) to repair it.
+- **Fix.** Start the part that is stopped. In the second case the sale then appears by itself. In the third, use
+  [Lost messages](/operations/lost-messages) to repair it.
 
 ### A promotion for next week does not appear now
 
@@ -94,9 +95,9 @@ If the bread is not on the shelf, ask first whether the baker came in. Open the
 
 ### A "Save" badge at the regular price, or a sale without a badge
 
-- **Cause.** One of the two workers missed the message. For a few moments after a start or an end this is normal, because
-  they work independently.
-- **Fix.** If it stays, see [Only one worker missed the start](/operations/lost-messages#only-one-worker-missed-the-start).
+- **Cause.** One of the two workers missed the message. For a few moments after a start or an end this is normal,
+  because they work independently.
+- **Fix.** If it stays, find out which worker missed what, and [repair it](/operations/lost-messages#repair-it).
 
 ### Stop says OK, and the sale stays
 
@@ -110,13 +111,20 @@ If the bread is not on the shelf, ask first whether the baker came in. Open the
 - **Cause.** Another promotion for the product covers part of the same time. It may be planned for later, or it was
   refused or lost at its start. The Admin area does not show either kind.
 - **Fix.** List them in a [MongoDB shell](/run/look-inside) with `db.Promotions.find({ Stockcode: "MG-002" })`. End the
-  new one before the other starts, or repair the lost one. A promotion whose `PublishedDateUtc` is `null` has not touched
-  the product yet, so you can delete it with `db.Promotions.deleteOne({ _id: "<promotion id>" })`.
+  new one before the other starts, or repair the lost one. A promotion whose `PublishedDateUtc` is `null` has not
+  started yet. If the product does not carry its id in `PromotionId` either, you can delete it with
+  `db.Promotions.deleteOne({ _id: "<promotion id>" })`.
 
 ### "is already on sale", right after you stopped the sale
 
 - **Cause.** **Stop** only moves the promotion's end. The price is still the sale price until the workers have acted.
 - **Fix.** Wait about ten seconds and try again.
+
+### "must be lower than its regular price"
+
+- **Cause.** The promotional price is the same as the regular price, or higher. During a sale the regular price is the
+  one that is crossed out. Somebody may also have changed it since you opened the form.
+- **Fix.** Click **Refresh** to see the current price, and choose a lower one.
 
 ## The storefront
 
@@ -125,29 +133,29 @@ If the bread is not on the shelf, ask first whether the baker came in. Open the
 - **Cause, most likely first.**
   1. The page lost its connection for more than about 40 seconds, or was opened while the Product API was down. It does
      not try again after that.
-  2. The Product API is running but not subscribed. Its log has "There was an error while subscribing to RabbitMQ." This
-     happens when a second copy of it is running.
-- **Fix.** Reload the page. In the second case, stop the other copy and restart the Product API.
+  2. The Product API has lost its connection to RabbitMQ. It answers requests, but it does not hear that a sale has
+     begun or ended.
+- **Fix.** Reload the page. In the second case, start RabbitMQ again. The API reconnects by itself.
 
-### The Save badge shows another currency
+### Prices and badges show dollars, whatever your settings
 
-- **Cause.** The Product API writes the badge with the regional settings of the machine it runs on. The prices come from
-  the web app, always with a dollar sign.
-- **Fix.** It is only a difference in display. To change it, set the culture in the API, or let the web app format the
-  amount from the tag's `value`.
+- **Cause.** The dollar sign is part of the code. The web app writes it in front of the prices, and
+  [`TagText.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Api/GraphQL/ProductTags/TagText.cs)
+  in the Product API writes it into the **Save** badge. Neither asks which language your computer uses.
+- **Fix.** For another currency, change both places. They have to match, because they stand next to each other.
 
 ### A product has a broken picture
 
-- **Cause.** Its `image` does not match a file in the web app. The API accepts any text there.
+- **Cause.** Its `image` does not match a file in the web app. The API refuses an empty name and accepts any
+  other text.
 - **Fix.** Edit the product in the Admin area and choose a picture from the list.
 
-## A worker is running and does nothing
+## A worker stops right after it starts
 
-- **Symptom.** The dashboard shows it as running, sales are announced, and its log has no "Received" entries.
-- **Cause.** It could not create its queues at the start. The log says "There was an error while subscribing to
-  RabbitMQ." Usually a second copy of the same worker already has them, because each queue belongs to one connection.
-- **Fix.** Stop the second copy, then restart the one you want to keep. It subscribes only when it starts. Then check the
-  sales that changed in the meantime.
+- **Symptom.** The program ends while it is starting, and its log names `RESOURCE_LOCKED`.
+- **Cause.** A second copy of the same worker is running and already has the queues. Each queue belongs to one
+  connection, so RabbitMQ refuses the newcomer. A second Product API ends in the same way.
+- **Fix.** Stop the other copy, then start the one you want to keep. Then check the sales that changed in the meantime.
 
 ## The seed script stops
 

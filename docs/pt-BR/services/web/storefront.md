@@ -76,9 +76,9 @@ flowchart TB
 ```
 
 A imagem vem dos arquivos da própria aplicação web. O produto guarda só um nome curto, como `cable`, e o quadro monta
-`images/products/cable-sm.png` a partir dele. Se esse arquivo não existe, o navegador mostra o ícone de imagem quebrada e
-o nome do produto. A API não confere o nome da imagem, então isso pode mesmo acontecer quando um produto é cadastrado
-direto pela API.
+`images/products/cable-sm.png` a partir dele. Se esse arquivo não existe, o navegador mostra o ícone de imagem quebrada
+e o nome do produto. A API recusa um nome de imagem vazio, mas não tem como saber quais arquivos existem. Então isso
+pode mesmo acontecer quando um produto é cadastrado direto pela API.
 
 O [`ProductPrice.jsx`](https://github.com/fredimachado/ProductDetails/blob/main/src/productdetails-web/src/components/ProductPrice.jsx)
 divide o preço para que os dólares fiquem grandes e os centavos, pequenos:
@@ -120,10 +120,11 @@ const MAX_OFFERS = 2;
 
 As palavras do adesivo vêm do servidor, em `tag.text`. A página escolhe só o lugar e a cor.
 
-::: details Por que um adesivo pode mostrar outra moeda
-A própria página escreve `$` na frente de cada preço. O texto `Save $1.60` é feito pela Product API com o formato de moeda
-do .NET, que segue as configurações de idioma da máquina em que a API roda. Em uma máquina configurada em português do
-Brasil, o adesivo diria `Save R$ 1,60` ao lado de um preço de `$18.90`. O código que monta o texto é o
+::: details Por que o adesivo e o preço usam o mesmo cifrão
+A própria página escreve `$` na frente de cada preço. O texto `Save $1.60` é feito pela Product API. Ela escreve o mesmo
+sinal e sempre usa um ponto antes dos centavos, não importa o idioma configurado na máquina. Sem isso, em uma máquina
+configurada em português do Brasil, o adesivo poderia dizer `Save $1,60` ao lado de um preço de `$18.90`. O código que
+monta o texto é o
 [`TagText.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Api/GraphQL/ProductTags/TagText.cs).
 :::
 

@@ -66,9 +66,10 @@ do AppHost, que tem dois perfis. `https` vem primeiro, então é o que `dotnet r
 | Receber logs, métricas e traces | `https://localhost:21060` | `http://localhost:19249` |
 | Informar o painel sobre os recursos | `https://localhost:22092` | `http://localhost:20142` |
 
-O perfil `http` não inicia do jeito que está. O Aspire recusa endereços sem criptografia para o painel, a menos que a
-variável de ambiente `ASPIRE_ALLOW_UNSECURED_TRANSPORT` seja `true`, e o perfil não a define. Defina a variável você mesmo
-antes de usar esse perfil.
+O perfil `http` serve para uma máquina em que o certificado de desenvolvimento do `https` dá problema. O Aspire recusa
+endereços sem criptografia para o painel, a menos que a variável de ambiente `ASPIRE_ALLOW_UNSECURED_TRANSPORT` seja
+`true`, então o perfil a define. Inicie-o com
+`dotnet run --project src/ProductDetails.AppHost --launch-profile http`.
 
 ## Caminhos {#paths}
 

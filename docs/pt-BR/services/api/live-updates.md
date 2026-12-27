@@ -149,8 +149,8 @@ página desliga isso com `withCredentials: false`. O hub não usa cookies, entã
 `Clients.All` significa os navegadores conectados a **este processo**. Com duas cópias da API atrás de um mesmo endereço,
 metade dos visitantes estaria conectada a cada uma, e um sinal de uma cópia nunca chegaria à outra metade.
 
-A fila tem o seu próprio limite. Ela é exclusiva da conexão da primeira cópia, então uma segunda cópia nem conseguiria
-assinar e só avisaria sobre as edições feitas por meio dela mesma. O SignalR chama a peça que falta de
+A fila tem o seu próprio limite. Ela é exclusiva da conexão da primeira cópia, então uma segunda cópia não consegue
+assinar e para ao iniciar. O SignalR chama a peça que falta para os sinais de
 [backplane](https://learn.microsoft.com/aspnet/core/signalr/scale), um canal por onde as cópias compartilham os sinais.
 [Mais de uma instância](/pt-BR/beyond/scaling) mostra o que é preciso.
 

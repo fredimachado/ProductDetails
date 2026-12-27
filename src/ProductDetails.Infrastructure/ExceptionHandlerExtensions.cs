@@ -45,8 +45,7 @@ public static class ExceptionHandlerExtensions
                             };
 
                             ctx.Response.StatusCode = code;
-                            ctx.Response.ContentType = "application/problem+json";
-                            await ctx.Response.WriteAsJsonAsync(errorResponse);
+                            await ctx.Response.WriteAsJsonAsync(errorResponse, options: null, contentType: "application/problem+json");
                         }
                     });
             });

@@ -151,13 +151,7 @@ and it has its own check. While a sale runs, the new regular price must stay abo
 
 ## Where the layers leak
 
-The layers are a guide here, and the code bends them in four places:
-
-- **A rule that lives in the browser.** The Admin form refuses a sale price that is not below the current price. The
-  Promotion API does not check that. A request sent straight to the API with a higher price is stored and answered with
-  200. Later the scheduler announces it, and both workers refuse it with an `InvalidPromotionException`. The price stays
-  correct, thanks to `SetPromotionalPrice`. The sender never hears that the promotion failed. A check in the outer layer
-  helps honest users, and only the inner one is a rule.
+The layers are a guide here, and the code bends them in three places:
 - **Endpoints that skip the handlers.** Adding and editing a product call the repository straight from the endpoint.
   [Commands and handlers](/concepts/commands) says what that costs.
 - **Domain uses a library.** Its commands implement interfaces from [MediatR](https://github.com/jbogard/MediatR), and
@@ -166,9 +160,11 @@ The layers are a guide here, and the code bends them in four places:
   logging interface from it. The small package `Microsoft.Extensions.Logging.Abstractions` would do, and then the
   compiler would also stop web code from slipping into the rules.
 
-::: details Looking for IPromotionRepository?
-It is in `Promotions/IProductRepository.cs`. The file has the name of another interface, which has its own file in
-`Products/`. Search for the type name and not for the file.
+::: details Is a check in the browser a rule?
+The Admin form refuses a sale price that is not below the current price. That helps an honest user, who gets the answer
+without waiting. It protects nothing, because anybody with a token can send a request without the form. So
+`CreatePromotionCommandHandler` checks the price again and answers with 400, and `SetPromotionalPrice` checks it once
+more before the change. A check in an outer layer is a service to the user. Only the inner one is a rule.
 :::
 
 ## What it buys, and what it costs

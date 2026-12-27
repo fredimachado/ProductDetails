@@ -161,8 +161,6 @@ the migration job.
 
 ## Names that can mislead
 
-- `Promotions/IProductRepository.cs` in the Domain project contains `IPromotionRepository`. The file name is a leftover.
-  The product repository's interface is in `Products/IProductRepository.cs`.
 - The classes in `Promotions/Create` of the Promotion API have the namespace `Promotions.Insert`.
 - `GraphQL/ProductTags/ProductExtensions.cs` in the Product API contains `ProductTagsExtensions`, the class that adds
   `tags` to a product.

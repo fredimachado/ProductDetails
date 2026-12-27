@@ -21,8 +21,8 @@ vitrine.
    confere se o preço de oferta é menor que o preço atual e se o fim está no futuro. Depois manda a promoção para a
    Promotion API, com "agora" como começo.
 2. **A Promotion API confere e salva.** Ela verifica se Mia fez login, se as cordas existem, se elas já não estão em
-   oferta e se nenhuma outra promoção delas cobre o mesmo período. Então guarda a promoção no banco de dados, o
-   MongoDB, e responde "OK".
+   oferta, se nenhuma outra promoção delas cobre o mesmo período e se $9.00 é menor que o preço normal. Então guarda a
+   promoção no banco de dados, o MongoDB, e responde "OK".
 
 Mia vê "Promotion created. The sale price appears once the promotion worker applies it, usually within about 10
 seconds." (a promoção foi criada, e o preço aparece quando o Promotion worker a aplicar). Até aqui só existe um
@@ -32,10 +32,10 @@ registro. As cordas ainda custam $12.00 na tela de Leo.
 
 3. **O Promotion worker olha.** A cada 10 segundos, esse programa em segundo plano lê as promoções guardadas e faz duas
    perguntas. Quais já terminaram? Quais já começaram e ainda não foram anunciadas? Desta vez ele encontra a de Mia.
-4. **Ele marca a promoção e depois a anuncia.** Primeiro anota na promoção que ela foi anunciada, para a próxima olhada
-   pular essa. Depois manda uma mensagem chamada `ProductPromotionMessage` ao RabbitMQ, o programa que leva mensagens de
-   um lado para outro. A mensagem tem o id da promoção, o código do produto, o preço normal, o preço de oferta e a hora
-   do fim.
+4. **Ele anuncia a promoção e depois a marca.** Manda uma mensagem chamada `ProductPromotionMessage` ao RabbitMQ, o
+   programa que leva mensagens de um lado para outro. A mensagem tem o id da promoção, o código do produto, o preço
+   normal, o preço de oferta e a hora do fim. Quando o RabbitMQ confirma que está com a mensagem, o worker anota na
+   promoção que ela foi anunciada, para a próxima olhada pular essa.
 
 ### Fazer o trabalho {#doing-the-work}
 
@@ -104,8 +104,8 @@ duas seguem o mesmo caminho:
 
 1. **O fim fica no passado.** Se Mia clicou em **Stop**, a Promotion API muda o fim da promoção para este momento. Ela
    não faz mais nada. Se a hora do fim passou sozinha, nada precisa ser escrito.
-2. **O Promotion worker nota** na próxima olhada. Ele marca a promoção como terminada e manda
-   `ProductPromotionExpiredMessage`.
+2. **O Promotion worker nota** na próxima olhada. Ele manda `ProductPromotionExpiredMessage` e depois marca a promoção
+   como terminada.
 3. **O Product worker** põe os $12.00 de volta no preço e limpa o preço anterior.
 4. **O Tagging worker** desativa as etiquetas que vieram desta promoção. As outras etiquetas ficam como estão.
 5. **A tela de Leo** acompanha, pelo mesmo sinal de antes. As cordas custam $12.00 de novo.
@@ -125,8 +125,9 @@ Essa é uma fraqueza real do projeto, e ensina bastante. Você pode provocá-la 
 [Mensagens perdidas](/pt-BR/operations/lost-messages) e ler como os sistemas de verdade evitam isso em
 [Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging).
 
-Se quem está parado é o Promotion worker, nenhuma mensagem se perde. A promoção espera no banco, e o worker a encontra
-quando volta. Só uma promoção que termine antes disso nunca vira uma oferta.
+Se quem está parado é o RabbitMQ, o Promotion worker não consegue anunciar nada. Ele também não marca nada, então tenta
+de novo na próxima olhada. Se quem está parado é o próprio Promotion worker, nenhuma mensagem se perde. A promoção
+espera no banco, e o worker a encontra quando volta. Só uma promoção que termine antes disso nunca vira uma oferta.
 
 <div class="deeper">
 

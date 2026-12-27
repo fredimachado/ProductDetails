@@ -18,7 +18,9 @@ internal class RabbitMqPublisher(IConnection connection, IOptions<RabbitMqSettin
         var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(typeof(T).Name);
         var exchange = ExchangeNameProvider.Get(_settings.ExchangeName);
 
-        await using var channel = await _connection.CreateChannelAsync();
+        // With confirmation tracking, BasicPublishAsync returns once the broker has the message and throws if it refuses it.
+        await using var channel = await _connection.CreateChannelAsync(
+            new CreateChannelOptions(publisherConfirmationsEnabled: true, publisherConfirmationTrackingEnabled: true));
 
         RabbitMqHelper.AddMessagingTags(Activity.Current, message, ExchangeType.Topic, exchange, routingKey);
 

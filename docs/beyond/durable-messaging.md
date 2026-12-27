@@ -2,9 +2,9 @@
 
 ::: tip In short
 Today a message in this project lives only as long as the program that is listening for it. If the Product worker is
-stopped when a sale begins, the message is gone and nobody sends it again. RabbitMQ can keep messages, tell the sender
-that they arrived, offer them again after an error and set the hopeless ones aside. This page shows what each of those
-needs here, and the new problems that come with them.
+stopped when a sale begins, the message is gone and nobody sends it again. RabbitMQ can keep messages, offer them again
+after an error and set the hopeless ones aside. It can also tell the sender that they arrived, which this project uses
+already. This page shows what each of those needs here, and the new problems that come with them.
 :::
 
 ## A note for someone at lunch
@@ -46,7 +46,8 @@ So a message can be lost in several ways:
 3. **RabbitMQ restarts.** The queues go, and so do the messages. The publisher does not mark them as persistent.
 4. **The handler fails.** One exception is enough. The consumer answers with `BasicNackAsync` and `requeue: false`. No
    place is set for rejected messages, so RabbitMQ deletes it.
-5. **The publisher never finds out.** It sends and moves on, without asking RabbitMQ whether the message arrived.
+The way to RabbitMQ is not on this list. The publisher waits for a receipt, and the Promotion worker sends a message
+again if there was none. [Knowing that it arrived](#knowing-that-it-arrived) shows how.
 
 For a demo this is easy to live with. Everything starts together, and the
 [seed script](/run/seed-data) puts the shop back in order. [Lost messages](/operations/lost-messages) explains how to
@@ -111,17 +112,21 @@ true if someone changes the queue type.
 ## Knowing that it arrived
 
 [Publisher confirms](https://www.rabbitmq.com/docs/confirms#publisher-confirms) are RabbitMQ's receipt. With them on,
-`BasicPublishAsync` waits for the answer and throws a `PublishException` when RabbitMQ refuses the message:
+`BasicPublishAsync` waits for the answer and throws a `PublishException` when RabbitMQ refuses the message. The
+project's publisher turns them on:
 
 ```csharp
-// Not in the repository.
-await using var channel = await _connection.CreateChannelAsync(new CreateChannelOptions(
-    publisherConfirmationsEnabled: true,
-    publisherConfirmationTrackingEnabled: true));
+await using var channel = await _connection.CreateChannelAsync(
+    new CreateChannelOptions(
+        publisherConfirmationsEnabled: true,
+        publisherConfirmationTrackingEnabled: true));
 ```
 
-For a persistent message in a durable queue, the receipt comes after the message is safe on disk. In a quorum queue it
-comes after most of the copies have it.
+Source: [`RabbitMqPublisher.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/Messaging/RabbitMqPublisher.cs)
+
+What the receipt promises depends on the queue. For a persistent message in a durable queue, it comes after the message
+is safe on disk. In a quorum queue it comes after most of the copies have it. Today's queues are neither, so it says
+only that RabbitMQ has taken the message.
 
 ::: details A receipt does not mean that every worker got a copy
 If no queue is bound for the message, RabbitMQ still confirms it. With `mandatory: true` it sends the message back, and
@@ -132,8 +137,9 @@ Durable queues solve this from the other side: after the first start, both queue
 On a brand new broker, start the workers before anything publishes.
 :::
 
-A receipt is only useful if the sender does something without it. Today the Promotion worker marks a promotion as
-published before it sends the message. [The outbox](/beyond/outbox) turns that around.
+A receipt is only useful if the sender does something without it. The Promotion worker does. It marks a promotion as
+published only after the receipt, so a promotion without one is published again at the next pass.
+[The outbox](/beyond/outbox) explains that order.
 
 ## Try again, then set aside
 
@@ -188,11 +194,12 @@ Three details are easy to miss:
 
 ## What gets harder
 
-Once messages survive, two things happen that can't happen now.
+Once messages survive, two things need more care than they do now.
 
-**Messages arrive twice.** If a worker saves the new price and crashes before it answers RabbitMQ, the message is
-delivered again. Every handler must then accept a repeat. [Duplicates and conflicts](/beyond/duplicates-and-conflicts)
-goes through them.
+**Messages arrive twice, and late.** Today a repeat comes only from the Promotion worker, and never after the
+promotion's end. With queues that stay, RabbitMQ repeats messages too. If a worker saves the new price and crashes
+before it answers, the message is delivered again, perhaps hours later. Every handler must then accept a repeat that
+comes at any time. [Duplicates and conflicts](/beyond/duplicates-and-conflicts) goes through them.
 
 **A sale can end before it begins.** Each message type has its own queue. Say the Product worker is down from 9:00 to
 11:00, and a promotion runs from 9:30 to 10:30. At 11:00 the worker finds one message in each of two queues, and nothing
@@ -213,15 +220,16 @@ two messages in order as long as neither has to be retried.
 
 The order matters, because each step makes the next one safe:
 
-1. **Handlers that accept a repeat and a late message.** Check `EndDate`, and do nothing if the promotion is already
-   applied.
+1. **Handlers that accept a late message.** Check `EndDate` in both start handlers, and let the Product worker do
+   nothing if the promotion is already applied.
 2. **Durable quorum queues for the two workers,** and persistent messages. The Product API keeps its temporary queue.
 3. **A dead-letter exchange with one queue per worker,** and the choice between trying again and setting aside.
-4. **Publisher confirms,** together with the change on [The outbox](/beyond/outbox).
+
+The receipts for the sender are in place already, and so is the order that makes use of them.
 
 <div class="deeper">
 
-**Go deeper:** [The outbox](/beyond/outbox) closes the gap before the message reaches RabbitMQ. To see most of this
+**Go deeper:** [The outbox](/beyond/outbox) is about the way before the message reaches RabbitMQ. To see most of this
 running, read how NCafe uses [quorum queues](https://fredimachado.github.io/NCafe/concepts/messaging#quorum-queues) and
 [dead-letter queues](https://fredimachado.github.io/NCafe/concepts/messaging#dead-letter-queues).
 

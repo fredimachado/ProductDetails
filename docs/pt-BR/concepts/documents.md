@@ -142,10 +142,10 @@ catch (MongoWriteException ex) when (ex.WriteError.Category == ServerErrorCatego
 Olhar primeiro e inserir depois pareceria mais natural. Mas dois admins poderiam os dois olhar, os dois não achar nada e
 os dois inserir. O banco decide num passo só, então exatamente um deles vence.
 
-`Promotions` não tem essa proteção. O código procura uma promoção que se sobreponha e depois insere, em dois passos. Duas
-requisições no mesmo instante podem passar as duas, e um produto fica com duas promoções para o mesmo período. O preço
-está a salvo, porque o Product worker se recusa a pôr uma segunda oferta em cima da primeira. O Tagging worker não tem
-essa verificação, então pode aparecer uma segunda etiqueta Save.
+`Promotions` não tem essa proteção. O código procura uma promoção que se sobreponha e depois insere, em dois passos.
+Duas requisições no mesmo instante podem passar as duas, e um produto fica com duas promoções para o mesmo período. O
+preço está a salvo, porque o Product worker se recusa a pôr uma segunda oferta em cima da primeira. O Tagging worker só
+procura etiquetas da mesma promoção, então pode aparecer uma segunda etiqueta Save.
 
 `Promotions` não tem índice nenhum em `Stockcode`. A terceira migração criou um único, e a quarta
 [o removeu](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.DbMigration/Migrations/_004_delete_promotions_stockcode_index.cs).
@@ -153,10 +153,11 @@ Ele permitia uma promoção por produto na vida toda, e a loja quer fazer outra 
 cada passada do [Promotion worker](/pt-BR/services/promotion-worker) lê a coleção inteira, duas vezes. Com algumas dezenas
 de promoções isso não é nada. Depois de anos de ofertas diárias, seria hora de um índice para o que o worker procura.
 
-::: details Os índices vêm de um job pelo qual ninguém espera
-O [job de migração](/pt-BR/services/db-migration) cria as coleções e os índices, anota quais passos já fez e termina. Os
-outros programas esperam pelo MongoDB, e não esperam pelo job. No primeiro início com um banco vazio, há um curto momento
-em que um produto poderia ser guardado antes de o índice único existir.
+::: details Os índices vêm de um job que roda primeiro
+O [job de migração](/pt-BR/services/db-migration) cria as coleções e os índices, anota quais passos já fez e termina. O
+AppHost só inicia os outros programas .NET depois que o job terminou sem erro. Então, no primeiro início com um banco
+vazio, nenhum produto é guardado antes de o índice único existir. Os programas em si não conferem isso. Onde eles rodam
+sem o AppHost, alguém precisa rodar o job primeiro.
 :::
 
 ## Uma ficha por vez {#one-card-at-a-time}

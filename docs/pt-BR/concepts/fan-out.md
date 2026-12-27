@@ -75,7 +75,8 @@ Dois consumidores também podem dividir uma fila. Aí cada mensagem vai para só
 | Aqui | Product worker e Tagging worker | Ainda não é possível |
 
 Um sistema de verdade costuma usar os dois. Cada trabalho tem a sua fila, e várias cópias do mesmo programa a dividem.
-Neste projeto uma segunda cópia de um worker não consegue entrar, porque cada fila pertence a uma única conexão.
+Neste projeto uma segunda cópia de um worker não consegue entrar. Cada fila pertence a uma única conexão, então a cópia
+para ao iniciar.
 [Mensageria com RabbitMQ](/pt-BR/concepts/messaging) explica as opções por trás disso, e
 [Mais de uma instância](/pt-BR/beyond/scaling) as muda.
 
@@ -133,9 +134,11 @@ host.UseMessageSubscriber()
 O Promotion worker não muda, e os outros dois também não. Esse é o principal motivo para escolher este desenho. O custo da
 próxima funcionalidade não cresce com o número das que já escutam.
 
-Duas coisas para saber antes de fazer isso. O worker novo só recebe o que é enviado enquanto ele está rodando, então não
-vai ficar sabendo das ofertas que começaram antes. E e-mails pedem mais cuidado que preços. Com as filas como são hoje, um
-reinício na hora errada significa um e-mail que nunca é enviado.
+Três coisas para saber antes de fazer isso. O worker novo só recebe o que é enviado enquanto ele está rodando, então não
+vai ficar sabendo das ofertas que começaram antes. A mesma mensagem também pode chegar duas vezes, porque o Promotion
+worker a envia de novo quando não conseguiu anotar que já a tinha enviado. Um preço só muda uma vez, mas um cliente
+receberia dois e-mails, então o worker novo precisa lembrar sobre quais promoções já escreveu. E, com as filas como são
+hoje, um reinício na hora errada significa um e-mail que nunca é enviado.
 [Acrescente uma mensagem e um consumidor](/pt-BR/contributing/add-a-message) passa pelas etapas neste código.
 
 ::: details Um handler para cada mensagem num programa

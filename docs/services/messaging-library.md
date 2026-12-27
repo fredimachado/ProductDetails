@@ -58,7 +58,11 @@ public async Task Publish<T>(T message) where T : class, IBusMessage
     var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(typeof(T).Name);
     var exchange = ExchangeNameProvider.Get(_settings.ExchangeName);
 
-    await using var channel = await _connection.CreateChannelAsync();
+    // ...
+    await using var channel = await _connection.CreateChannelAsync(
+        new CreateChannelOptions(
+            publisherConfirmationsEnabled: true,
+            publisherConfirmationTrackingEnabled: true));
 
     // ...
 
@@ -81,14 +85,18 @@ public async Task Publish<T>(T message) where T : class, IBusMessage
 2. **The exchange comes from the program's settings.** The Promotion worker has `promotion`. The Product worker and the
    Tagging worker have `product`.
 3. **A new channel is opened for every message** and closed afterwards. That costs a round trip to RabbitMQ each time.
-   With a handful of messages a minute nobody notices.
+   With a handful of messages a minute nobody notices. The two options are explained below.
 4. **The body is JSON**, with property names exactly as in C#: `Stockcode`, not `stockcode`.
 5. **The properties** carry a random message id, a random correlation id and the time. The correlation id is meant to
    tie related messages together. Here every message gets a new one, so it ties nothing.
 
-With `mandatory: false`, RabbitMQ silently drops a message that no queue wants. The code also does not ask for
-[publisher confirms](https://www.rabbitmq.com/docs/confirms), the receipt with which RabbitMQ says it has the message.
-`Publish` returning without an error means the message was handed to the connection, and nothing more.
+The two options ask for [publisher confirms](https://www.rabbitmq.com/docs/confirms), the receipt with which RabbitMQ
+says that it has the message. With them, `BasicPublishAsync` returns only when the receipt has arrived, and throws an
+error if RabbitMQ refuses the message. So when `Publish` returns, the message is at RabbitMQ. When it throws, the caller
+knows that it has to try again, and the [Promotion worker](/services/promotion-worker#publish-first-then-mark) does.
+
+The receipt does not say that anybody will read the message. With `mandatory: false`, RabbitMQ silently drops a message
+that no queue wants, and confirms it all the same.
 
 ## Saying what you want to hear
 
@@ -169,9 +177,11 @@ another connection use an exclusive queue.
 </div>
 
 ::: details What happens when setting up a queue fails
-`StartAsync` catches the error for each message type, writes "There was an error while subscribing to RabbitMQ." to the
-log, and goes on. The program keeps running, but it is deaf to that message. The dashboard shows it as **Running**.
-Nothing tries again until the program is restarted. This is what a second copy of a worker would end up as.
+`StartAsync` lets the error through, so the program stops at startup with the reason in its log. A program that went on
+without its messages would look healthy and do nothing, which is harder to notice than one that is gone.
+
+This is how a second copy of a worker ends. Its log names `RESOURCE_LOCKED`, which is RabbitMQ's answer when a queue
+belongs to another connection.
 :::
 
 ## When a message arrives
@@ -181,8 +191,7 @@ flowchart TB
   A["A message arrives"] --> B["Create a scope, start a trace activity"]
   B --> C{"Read the JSON"}
   C -- "an object" --> D["Run the handler"]
-  C -- "null" --> E["Log a warning and return"]
-  C -- "not valid" --> G
+  C -- "null or not valid" --> G
   D -- "finished" --> F["Ack: RabbitMQ deletes it"]
   D -- "threw an error" --> G["Log it, nack: RabbitMQ drops it"]
 ```
@@ -193,7 +202,8 @@ The code for those boxes is one `try` block:
 try
 {
     // ...
-    var message = JsonSerializer.Deserialize(args.Body.Span, type);
+    var message = JsonSerializer.Deserialize(args.Body.Span, type)
+        ?? throw new JsonException("The message is empty.");
 
     // ...
 
@@ -226,10 +236,14 @@ The code reads the message id, the correlation id and the time, and then does no
 not notice when the same message comes twice. The handlers have to cope with that. See
 [Duplicates and conflicts](/beyond/duplicates-and-conflicts).
 
-::: warning A body that is just null stops the queue
-If the body is the JSON word `null`, the code logs "Received an empty message." and returns without an ack or a nack.
-With a prefetch of 1, RabbitMQ then waits for an answer that never comes and sends this consumer nothing more until the
-program restarts. No code in the project sends such a message, but anyone can from RabbitMQ's management page.
+::: details Why an empty message is an error
+The body of a message can be the JSON word `null`. That is valid JSON, so reading it does not fail, but there is nothing
+to handle. The code turns it into an error, "The message is empty.", and the message goes the way of every other
+failure: logged, nacked, dropped.
+
+The answer matters. With a prefetch of 1, RabbitMQ sends a consumer nothing more until it has answered the current
+message. One message without an ack or a nack would stop the whole queue. No code in the project sends an empty message,
+but anyone can from RabbitMQ's management page.
 :::
 
 ## Following a message in the traces
@@ -242,8 +256,11 @@ show up as one trace in the Aspire dashboard. [Observability](/concepts/observab
 
 ::: details After RabbitMQ restarts
 RabbitMQ.Client reconnects by itself, trying every five seconds, and then declares the exchanges, queues, bindings and
-consumers again. Both are on by default. The queues come back empty, because the old ones were not durable. Messages
-published while the connection was down fail with an error in the publisher.
+consumers again. Both are on by default. The queues come back empty, because the old ones were not durable.
+
+Messages published while the connection is down fail with an error in the publisher, so the Promotion worker sends them
+at a later pass. One gap remains. If the publisher is back before a receiver has its queue again, RabbitMQ confirms the
+message and drops it.
 :::
 
 ## Two sides, two ways to find the exchange

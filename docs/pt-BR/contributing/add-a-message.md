@@ -489,6 +489,7 @@ E a `src/ProductDetails.AppHost/Program.cs`, ao lado dos outros workers:
 builder.AddDotnetProject("productdetails-pricehistory-worker",
         "../ProductDetails.PriceHistory.Worker/ProductDetails.PriceHistory.Worker.csproj")
     .WithReferenceWait(mongoDb)
+    .WaitForCompletion(dbMigration)
     .WithReferenceWait(rabbitMq);
 ```
 
@@ -513,8 +514,10 @@ Conheça os limites do que você construiu:
 - **O caderno tem buracos.** A fila nova dura tão pouco quanto as outras. Um preço que muda enquanto o worker novo está
   parado não é registrado. Para um histórico isso é pior do que para um adesivo, então
   [filas duráveis](/pt-BR/beyond/durable-messaging) importam mais aqui.
-- **Uma repetição seria anotada duas vezes.** Hoje isso quase não acontece. Quando as filas forem duráveis, o registro
-  precisa de uma identidade, como o ID da promoção e o preço novo num índice único.
+- **Uma repetição seria gravada duas vezes.** Hoje quase não há uma. Quando uma mensagem de promoção chega duas vezes, o
+  Product worker recusa a segunda, então não conta uma segunda mudança de preço. Com filas duráveis, o RabbitMQ pode
+  entregar a mesma mensagem de novo, e o registro precisa de uma identidade, como o ID da promoção e o preço novo num
+  índice único.
 - **Faltam as edições da própria Mia.** `POST /products/update` também muda preços, mas a Product API não publica nada.
   Ela precisaria de `AddRabbitMqPublisher` e de `RabbitMq:ExchangeName` com o valor `product`.
 

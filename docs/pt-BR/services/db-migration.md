@@ -3,8 +3,7 @@
 ::: tip Em resumo
 O job de migração prepara o banco de dados e termina. Ele cria as três coleções e seus índices, um passo numerado de
 cada vez, e anota quais passos já foram feitos para nunca repetir nenhum. Hoje são quatro passos, e o quarto remove algo
-que o terceiro criou. Nada no projeto espera por esse job, o que só faz diferença na primeiríssima vez que você roda
-tudo.
+que o terceiro criou. As APIs e os workers só iniciam depois que esse job terminou.
 :::
 
 ## A loja antes da inauguração {#the-shop-before-opening-day}
@@ -100,7 +99,8 @@ falha
 ([notas da mudança](https://learn.microsoft.com/dotnet/core/compatibility/extensions/11/ihost-runasync-stopasync-throw-backgroundservice-failure)).
 
 Na próxima vez que o job começa, ele tenta de novo a partir da migração que falhou. Não existe rollback: o que a
-migração fez antes do erro fica no banco. Os outros serviços continuam rodando, já que nenhum depende do job.
+migração fez antes do erro fica no banco. As APIs e os workers não iniciam, porque esperam o job terminar sem erro. O painel
+mostra cada um deles como **Failed to start**.
 :::
 
 ## As quatro migrações e a história que elas contam {#the-four-migrations-and-their-story}
@@ -165,41 +165,48 @@ outra.
 O AppHost inicia o job assim:
 
 ```csharp
-builder.AddDotnetProject("productdetails-dbmigration", "../ProductDetails.DbMigration/ProductDetails.DbMigration.csproj")
+var dbMigration = builder.AddDotnetProject("productdetails-dbmigration",
+    "../ProductDetails.DbMigration/ProductDetails.DbMigration.csproj")
     .WithReferenceWait(mongoDb);
 ```
 
 Fonte: [`Program.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.AppHost/Program.cs) do AppHost
 
-Ou seja, o job espera até o MongoDB estar saudável. Ele não precisa do RabbitMQ. No sentido contrário, **nada espera pelo
-job**. As APIs e os workers esperam pelo MongoDB e pelo RabbitMQ, e a aplicação web espera pelas duas APIs:
+Ou seja, o job espera até o MongoDB estar saudável. Ele não precisa do RabbitMQ. No sentido contrário, as duas APIs e os
+três workers esperam pelo job. Cada um deles tem esta linha:
+
+```csharp
+    .WaitForCompletion(dbMigration)
+```
+
+O [`WaitForCompletion`](https://aspire.dev/hub/glossary/waitforcompletion/) segura um programa até o job terminar, e
+terminar sem erro. O `WaitFor`, que os programas usam para o MongoDB e o RabbitMQ, seria o errado aqui. Ele espera até
+algo estar rodando, e um job que está rodando ainda não fez o trabalho dele.
 
 ```mermaid
 flowchart TB
   M[("MongoDB")] --> J["Job de migração"]
-  M --> S["Duas APIs e três workers"]
+  J -- "terminou" --> S["Duas APIs e três workers"]
   R[("RabbitMQ")] --> S
   S -- "a aplicação web espera pelas duas APIs" --> W["Aplicação web"]
 ```
 
-Da segunda vez em diante, isso não tem consequência. Os índices existem e o job não encontra nada para fazer.
+Da segunda vez em diante, o job não encontra nada para fazer e a espera acaba num instante. É a primeira vez que precisa
+dela. Se os serviços começassem lado a lado com o job, um deles poderia usar um banco que ainda não tem índices:
 
-Na primeira vez, os serviços e o job começam lado a lado, então por pouco tempo um serviço pode usar um banco que ainda
-não tem índices. O que pode acontecer nesse intervalo:
-
-- **As leituras funcionam.** Pedir produtos em uma coleção que não existe devolve uma lista vazia. O Promotion worker não
-  encontra promoções.
-- **Uma gravação cria a coleção antes da hora.** A migração ainda funciona, porque o MongoDB aceita uma requisição para criar
-  uma coleção que já existe com as mesmas opções
+- **As leituras funcionariam.** Pedir produtos em uma coleção que não existe devolve uma lista vazia. O Promotion worker
+  não encontraria promoções.
+- **Uma gravação criaria a coleção antes da hora.** A migração ainda funcionaria, porque o MongoDB aceita uma requisição
+  para criar uma coleção que já existe com as mesmas opções
   ([documentação do MongoDB](https://www.mongodb.com/docs/manual/reference/command/create/)).
-- **Dois produtos com o mesmo código podem ser salvos.** O `ProductRepository` não procura um produto existente antes.
-  Ele insere e deixa o índice único recusar o segundo. Sem o índice, os dois entram, e depois a migração 1 falha, porque
-  o MongoDB não consegue construir um índice único sobre valores repetidos.
+- **Dois produtos com o mesmo código poderiam ser salvos.** O `ProductRepository` não procura um produto existente
+  antes. Ele insere e deixa o índice único recusar o segundo. Sem o índice, os dois entrariam, e depois a migração 1
+  falharia, porque o MongoDB não consegue construir um índice único sobre valores repetidos.
 
-O último caso exige que alguém cadastre o mesmo produto duas vezes nos primeiros instantes de um banco novo, então um
-projeto de exemplo pode conviver com isso. Em um sistema publicado, o intervalo é maior e o tráfego é real. O Aspire tem
-um método para isso, [`WaitForCompletion`](https://aspire.dev/hub/glossary/waitforcompletion/), que segura um recurso até
-um job terminar.
+O último caso é raro, e trabalhoso de consertar. Uma linha em cada programa o elimina.
+
+O `WaitForCompletion` só funciona enquanto o AppHost roda os programas na sua máquina. Em um sistema publicado o tráfego
+é real, e outra coisa precisa garantir que o job vá primeiro.
 
 <div class="deeper">
 

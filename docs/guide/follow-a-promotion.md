@@ -20,8 +20,8 @@ it. The strings cost $12.00 and carry no stickers. Leo is looking at the storefr
    price is below the current price and that the end is in the future. Then it sends the promotion to the Promotion
    API, with "now" as the start.
 2. **The Promotion API checks and saves.** It makes sure that Mia is logged in, that the strings exist, that they are
-   not on sale already and that no other promotion for them covers the same time. Then it stores the promotion in the
-   database, MongoDB, and answers "OK".
+   not on sale already, that no other promotion for them covers the same time and that $9.00 is below the regular price.
+   Then it stores the promotion in the database, MongoDB, and answers "OK".
 
 Mia sees "Promotion created. The sale price appears once the promotion worker applies it, usually within about 10
 seconds." So far only a record exists. The strings still cost $12.00 on Leo's screen.
@@ -30,10 +30,10 @@ seconds." So far only a record exists. The strings still cost $12.00 on Leo's sc
 
 3. **The Promotion worker looks.** Every 10 seconds this background program reads the stored promotions and asks two
    questions. Which ones have ended? Which ones have begun and were not announced yet? This time it finds Mia's.
-4. **It marks the promotion, then announces it.** It first notes on the promotion that it was announced, so the next
-   look skips it. Then it sends a message called `ProductPromotionMessage` to RabbitMQ, the program that passes messages
-   around. The message holds the id of the promotion, the product code, the regular price, the sale price and the end
-   time.
+4. **It announces the promotion, then marks it.** It sends a message called `ProductPromotionMessage` to RabbitMQ, the
+   program that passes messages around. The message holds the id of the promotion, the product code, the regular price,
+   the sale price and the end time. When RabbitMQ has confirmed that it has the message, the worker notes on the
+   promotion that it was announced, so the next look skips it.
 
 ### Doing the work
 
@@ -100,8 +100,8 @@ follow the same path:
 
 1. **The end is in the past.** If Mia clicked **Stop**, the Promotion API moves the promotion's end to this moment. It
    does nothing else. If the end time passed by itself, nothing has to be written.
-2. **The Promotion worker notices** on its next look. It marks the promotion as ended and sends
-   `ProductPromotionExpiredMessage`.
+2. **The Promotion worker notices** on its next look. It sends `ProductPromotionExpiredMessage` and then marks the
+   promotion as ended.
 3. **The Product worker** moves $12.00 back into the price and clears the "was price".
 4. **The Tagging worker** turns off the tags that came from this promotion. It leaves any other tag alone.
 5. **Leo's screen** follows, by the same signal as before. The strings cost $12.00 again.
@@ -120,8 +120,9 @@ That is a real weakness of this project, and a good one to learn from. You can c
 [Break it yourself](/run/break-it), repair it with [Lost messages](/operations/lost-messages), and read how real
 systems prevent it in [Messages that survive](/beyond/durable-messaging).
 
-If the Promotion worker is the one that is stopped, no message is lost. The promotion waits in the database, and the
-worker finds it when it starts again. Only a promotion that ends before then never becomes a sale.
+If RabbitMQ is the one that is stopped, the Promotion worker cannot announce anything. It marks nothing either, so it
+tries again on its next look. If the Promotion worker itself is stopped, no message is lost. The promotion waits in the
+database, and the worker finds it when it starts again. Only a promotion that ends before then never becomes a sale.
 
 <div class="deeper">
 

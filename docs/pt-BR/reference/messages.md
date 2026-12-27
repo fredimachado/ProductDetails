@@ -135,6 +135,14 @@ não é guardada. Veja [Mensagens perdidas](/pt-BR/operations/lost-messages).
 Os programas que recebem pegam uma mensagem de cada vez de cada fila (um prefetch de 1) e a confirmam depois que o
 handler termina. Se o handler falha, a mensagem é recusada sem voltar para a fila, e se perde.
 
+## O que esperar ao receber {#what-to-expect-as-a-receiver}
+
+- **O RabbitMQ está com toda mensagem enviada.** Quem envia espera até o RabbitMQ confirmar, e recebe uma exceção se
+  isso não acontece. O RabbitMQ também confirma uma mensagem que nenhuma fila aceita.
+- **As duas mensagens de promoção podem chegar duas vezes.** O Promotion worker marca uma promoção depois do envio. Se a
+  marca falha, a passada seguinte pode enviar a mensagem de novo. Os dois que recebem deixam o produto como está quando
+  isso acontece. Veja [Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts).
+
 ## O que mais viaja com uma mensagem {#what-else-travels-with-a-message}
 
 O RabbitMQ leva algumas **propriedades** junto do corpo:

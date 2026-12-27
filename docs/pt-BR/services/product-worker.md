@@ -97,13 +97,14 @@ A primeira verificação protege o preço normal. Digamos que as cordas custem $
 segunda oferta a $8 guardaria $9 como preço anterior. Quando ela terminasse, as cordas custariam $9 para sempre,
 e ninguém saberia dizer quanto custavam antes.
 
-Ela também torna inofensiva uma mensagem repetida. Se a mesma mensagem de início chegasse duas vezes, a segunda
-encontraria o produto em oferta e seria recusada.
+Ela também torna inofensiva uma mensagem repetida. O Promotion worker marca uma promoção depois que o RabbitMQ está com
+a mensagem. Se essa marca falha, a passada seguinte pode publicar a promoção de novo. A segunda mensagem encontra o
+produto em oferta e é recusada.
 
-Antes de uma mensagem ser enviada, a Promotion API e o Promotion worker já olham se o produto existe e se está em oferta.
-Nenhum dos dois compara os dois preços. Este worker confere as três coisas mesmo assim, porque o tempo passa nesse meio.
-O que vale é o produto que está no banco quando a mensagem chega, não o produto como era quando alguém preencheu um
-formulário.
+Antes de uma mensagem ser enviada, outros já olharam. A Promotion API confere se o produto existe, se não está em oferta
+e se custa mais que o preço de oferta. O Promotion worker confere de novo as duas primeiras coisas. Este worker confere
+as três mesmo assim, porque o tempo passa nesse meio. O que vale é o produto que está no banco quando a mensagem chega,
+não o produto como era quando alguém preencheu um formulário.
 
 ::: details O preço normal da mensagem não é usado
 A mensagem leva `Price`, o preço normal no momento do anúncio. O comando o copia, e o handler nunca o lê. Ele usa o preço

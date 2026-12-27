@@ -78,8 +78,8 @@ Both APIs need the same signing key. If they get different ones, login works and
 ## The database goes first
 
 New code often expects a new index or collection, so the [migration job](/services/db-migration) should finish before
-the new programs start. In the AppHost nothing waits for it. That is harmless today, since MongoDB creates missing
-collections by itself. The unique indexes are what would be missing for a moment.
+the new programs start. In the AppHost every other .NET program waits for it. That line,
+[`WaitForCompletion`](/services/apphost), works on your computer only and has no effect on a deployment.
 
 On a server it becomes a step of its own: run the job, check that it exits without an error, then start the rest. During
 that time the **old** programs still run against the **new** database. So a migration may add things, but it must not
@@ -116,8 +116,9 @@ The storefront stays up the whole time, apart from the restart of the Product AP
 late.
 
 Many platforms do a **rolling update** instead: they start the new copy before they stop the old one. With today's
-exclusive queues the new worker is refused, stays idle and is still idle when the old one is gone. For the workers, choose
-"stop first, then start", which Kubernetes calls
+exclusive queues the new worker is refused and stops at startup, as long as the old one is there. The platform then
+starts it again and again, or gives up on the update. For the workers, choose "stop first, then start", which Kubernetes
+calls
 [`Recreate`](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy).
 [More than one instance](/beyond/scaling) has the details.
 
@@ -127,7 +128,8 @@ A platform asks each program whether it is well and restarts it if not. The answ
 
 - `/healthz` on both APIs always answers `Ok`, whether or not MongoDB is reachable.
 - `/health` and `/alive` exist only in the Development environment.
-- The workers have no address at all. The platform sees only whether the process is running, and an idle worker is.
+- The workers have no address at all. The platform sees only whether the process is running, and a Promotion worker
+  whose every pass fails is.
 
 ## What the AppHost can generate
 

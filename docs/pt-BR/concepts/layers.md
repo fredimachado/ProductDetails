@@ -153,13 +153,7 @@ da oferta.
 
 ## Onde as camadas vazam {#where-the-layers-leak}
 
-As camadas aqui são um guia, e o código as dobra em quatro lugares:
-
-- **Uma regra que mora no navegador.** O formulário do Admin recusa um preço de oferta que não seja menor que o preço
-  atual. A Promotion API não confere isso. Uma requisição enviada direto à API com um preço maior é guardada e recebe
-  200. Mais tarde o scheduler a anuncia, e os dois workers a recusam com uma `InvalidPromotionException`. O preço
-  continua certo, graças ao `SetPromotionalPrice`. Quem enviou nunca fica sabendo que a promoção falhou. Uma verificação
-  na camada de fora ajuda quem age de boa-fé, e só a de dentro é uma regra.
+As camadas aqui são um guia, e o código as dobra em três lugares:
 - **Endpoints que pulam os handlers.** Incluir e editar um produto chamam o repositório direto do endpoint.
   [Comandos e handlers](/pt-BR/concepts/commands) diz o que isso custa.
 - **O Domain usa uma biblioteca.** Os comandos implementam interfaces do [MediatR](https://github.com/jbogard/MediatR),
@@ -169,9 +163,12 @@ As camadas aqui são um guia, e o código as dobra em quatro lugares:
   dele só a interface de log. O pequeno pacote `Microsoft.Extensions.Logging.Abstractions` bastaria, e assim o
   compilador também impediria que código web entrasse nas regras.
 
-::: details Procurando o IPromotionRepository?
-Ele está em `Promotions/IProductRepository.cs`. O arquivo tem o nome de outra interface, que tem o seu próprio arquivo
-em `Products/`. Procure pelo nome do tipo, e não pelo arquivo.
+::: details Uma verificação no navegador é uma regra?
+O formulário do Admin recusa um preço de oferta que não seja menor que o preço atual. Isso ajuda quem age de boa-fé, que
+recebe a resposta sem esperar. Não protege nada, porque qualquer pessoa com um token pode enviar uma requisição sem o
+formulário. Por isso o `CreatePromotionCommandHandler` confere o preço de novo e responde 400, e o `SetPromotionalPrice`
+confere mais uma vez antes da mudança. Uma verificação numa camada de fora é um serviço para o usuário. Só a de dentro é
+uma regra.
 :::
 
 ## O que se ganha e o que custa {#what-it-buys-and-what-it-costs}

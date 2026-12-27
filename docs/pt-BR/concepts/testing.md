@@ -32,9 +32,15 @@ programa em execução entrega as classes do MongoDB e do RabbitMQ. Um teste ent
 internal sealed class FakeBusPublisher : IBusPublisher
 {
     public List<IBusMessage> Published { get; } = [];
+    public bool IsDown { get; set; }
 
     public Task Publish<T>(T message) where T : class, IBusMessage
     {
+        if (IsDown)
+        {
+            throw new InvalidOperationException("The broker is down.");
+        }
+
         Published.Add(message);
         return Task.CompletedTask;
     }
@@ -43,8 +49,10 @@ internal sealed class FakeBusPublisher : IBusPublisher
 
 [Código](https://github.com/fredimachado/ProductDetails/blob/main/tests/ProductDetails.Domain.Tests/Promotions/Fakes.cs)
 
-Ele "envia" uma mensagem pondo-a numa lista, e o teste olha a lista depois. Os repositórios fake fazem o mesmo com promoções
-e produtos.
+Ele "envia" uma mensagem pondo-a numa lista, e o teste olha a lista depois. Ele também sabe fazer o papel de um RabbitMQ
+que não responde. Um teste liga `IsDown`, roda uma passada que falha, desliga de novo e confere que a passada seguinte
+envia a mensagem. Com o broker de verdade, você teria de parar um contêiner para isso. Os repositórios fake fazem o
+mesmo trabalho para promoções e produtos.
 
 Não há nenhuma biblioteca de dublês de teste envolvida. Fakes escritos à mão custam algumas linhas, e um fake serve a muitos
 testes. Eles também deixam um teste perguntar pelo resultado, "uma mensagem foi enviada?", em vez do caminho até ele, "este
@@ -140,9 +148,10 @@ Há dois projetos de teste, um para as regras do domínio e um para a Product AP
 
 | Coberto | Não coberto |
 |---|---|
-| Regras de um produto, e de revisá-lo durante uma oferta | Os comandos que aplicam e encerram uma oferta ou as etiquetas dela |
+| Regras de um produto, e de revisá-lo durante uma oferta | Os comandos que aplicam e encerram o preço de uma oferta |
 | Criar e parar uma promoção | Os endpoints da Promotion API |
-| Quando as promoções são anunciadas | O laço do worker, e o envio pelo RabbitMQ |
+| Quando as promoções são anunciadas, também depois de uma passada que falhou | O laço do worker, e o envio pelo RabbitMQ |
+| Que as etiquetas de uma promoção são postas uma vez só | A regra da Flash Deal, e encerrar as etiquetas de uma promoção |
 | Login, token, política de admin, limite de tentativas | Consultas GraphQL e DataLoaders |
 | Endpoints de admin para produtos e etiquetas | Todas as consultas e índices do MongoDB |
 | O texto das etiquetas, e o sinal para os navegadores | A aplicação web |

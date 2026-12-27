@@ -215,7 +215,8 @@ Open `/admin` on the web app and log in with the password you stored with
 
 Promotions created in the form start right away: `Promotion.Worker` announces them on its next pass. Through the API you
 can also set a start time in the future, and the promotion waits until then. The form only offers products at their
-regular price. The API refuses a promotion that overlaps another one for the same product.
+regular price. The API refuses a promotion that overlaps another one for the same product, or whose price is not below
+the regular price.
 
 ## Live storefront updates
 
@@ -249,9 +250,8 @@ restore them. Pass `-ApiUrl` / `-PromotionApiUrl` if the APIs run on different p
 These are deliberate simplifications for a learning project:
 
 - Run a single instance of `ProductDetails.Api`, `ProductDetails.Worker`, `Tagging.Worker` and `Promotion.Worker`. The
-  queues are exclusive, so a second instance of the first three cannot subscribe: a second API would leave its clients
-  without worker changes, and a second worker would sit idle. A second `Promotion.Worker` could publish the same
-  promotion twice.
+  queues are exclusive, so a second instance of the first three stops at startup with `RESOURCE_LOCKED`. A second
+  `Promotion.Worker` could publish the same promotion twice. The workers cope with that, so it gains nothing.
 - Queues live only as long as the program that reads them. A promotion that starts or ends while a worker is down never
   reaches that worker ([what to do then](https://fredimachado.github.io/ProductDetails/operations/lost-messages)).
 - Price and tag changes are eventually consistent: they appear after the next promotion worker pass, not when the

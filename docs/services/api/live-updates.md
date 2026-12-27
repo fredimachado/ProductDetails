@@ -148,8 +148,8 @@ page switches that off with `withCredentials: false`. The hub uses no cookies, s
 `Clients.All` means the browsers connected to **this process**. With two copies of the API behind one address, half of
 the visitors would be connected to each, and a signal from one copy would never reach the other half.
 
-The queue has its own limit. It is exclusive to the first copy's connection, so a second copy could not subscribe at all
-and would only signal the edits made through itself. SignalR calls the missing piece a
+The queue has its own limit. It is exclusive to the first copy's connection, so a second copy cannot subscribe and stops
+at startup. SignalR calls the piece that is missing for the signals a
 [backplane](https://learn.microsoft.com/aspnet/core/signalr/scale), a channel through which copies share their signals.
 [More than one instance](/beyond/scaling) shows what it takes.
 

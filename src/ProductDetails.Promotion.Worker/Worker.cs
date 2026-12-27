@@ -16,7 +16,14 @@ public class Worker(
 
         while (!stoppingToken.IsCancellationRequested)
         {
-            await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+            try
+            {
+                await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+            }
+            catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+            {
+                logger.LogError(exception, "Promotion pass failed. The next one starts in {Frequency}s.", fetchFrequencyInSeconds);
+            }
 
             await Task.Delay(fetchFrequencyInSeconds * 1000, stoppingToken);
         }

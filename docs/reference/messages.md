@@ -135,6 +135,14 @@ See [Lost messages](/operations/lost-messages).
 The receivers take one message at a time from each queue (a prefetch of 1) and confirm it after the handler has
 finished. If the handler fails, the message is refused without being put back, and it is gone.
 
+## What to expect as a receiver
+
+- **RabbitMQ has every message that was sent.** The sender waits until RabbitMQ confirms it, and gets an exception if
+  that does not happen. RabbitMQ also confirms a message that no queue takes.
+- **The two promotion messages can come twice.** The Promotion worker marks a promotion after sending. If the mark
+  fails, the next pass can send the message again. Both receivers leave the product as it is when that happens. See
+  [Duplicates and conflicts](/beyond/duplicates-and-conflicts).
+
 ## What else travels with a message
 
 RabbitMQ carries a few **properties** next to the body:

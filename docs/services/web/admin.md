@@ -155,9 +155,8 @@ The page has no list of promotions, because neither API offers one. It works fro
   its turn.
 
 The form checks three things before it sends: a product is chosen, the price is lower than the current one, and the end
-is in the future. The price check is worth noticing, because the Promotion API does not make it. A promotional price
-above the regular one, sent without this form, is accepted and fails later, in the workers. See
-[Promotion API](/services/promotion-api).
+is in the future. The [Promotion API](/services/promotion-api) checks the price and the end again. The form's check
+saves a trip and answers right away. The API's check counts, because a request can also be sent without this form.
 
 A promotion always starts now:
 

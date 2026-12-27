@@ -161,8 +161,6 @@ para o job de migração.
 
 ## Nomes que podem enganar {#names-that-can-mislead}
 
-- `Promotions/IProductRepository.cs` no projeto Domain contém `IPromotionRepository`. O nome do arquivo é uma sobra. A
-  interface do repositório de produtos está em `Products/IProductRepository.cs`.
 - As classes em `Promotions/Create` da Promotion API têm o namespace `Promotions.Insert`.
 - `GraphQL/ProductTags/ProductExtensions.cs` na Product API contém `ProductTagsExtensions`, a classe que acrescenta
   `tags` a um produto.

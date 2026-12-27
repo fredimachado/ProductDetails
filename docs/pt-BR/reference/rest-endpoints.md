@@ -107,8 +107,8 @@ formato:
 ```
 
 Toda recusa dessas é um 400, inclusive "não encontrado" e "já existe", para os quais muitas APIs usariam 404 e 409. Leia
-`reason` para distingui-las. O content type é `application/json`. Preços e datas dentro de `reason` são escritos nas
-configurações de idioma do servidor.
+`reason` para distingui-las. O content type é `application/problem+json`, mas os nomes dos campos não são os desse
+padrão. Preços e datas dentro de `reason` são escritos nas configurações de idioma do servidor.
 
 ### Quando algo quebra {#when-something-breaks}
 
@@ -165,7 +165,7 @@ disabled". Mais em [Login](/pt-BR/services/api/login).
 | `stockcode` | Não vazio, 2 a 10 caracteres |
 | `name` | Não vazio, 2 a 50 caracteres |
 | `description` | Não vazio, 2 a 2.000 caracteres |
-| `image` | Nenhuma. Qualquer texto é aceito, até nenhum. |
+| `image` | Não vazio. De resto, qualquer texto é aceito. |
 | `price` | Maior que 0 |
 
 | Status | `reason` |
@@ -175,9 +175,10 @@ disabled". Mais em [Login](/pt-BR/services/api/login).
 
 Depois disso, todas as páginas da vitrine abertas são avisadas para se atualizar.
 
-::: warning Atenção: envie sempre uma imagem
-Se `image` falta, o produto é salvo sem ela. O schema GraphQL promete que `image` nunca é `null`, então um único produto
-assim faz a lista inteira falhar em toda consulta que pede imagens. A da vitrine pede.
+::: details Por que uma imagem é obrigatória
+O schema GraphQL promete que `image` nunca é `null`. Um único produto sem ela faria a lista inteira falhar em toda
+consulta que pede imagens, e a da vitrine pede. A API não consegue conferir mais que isso. Se a aplicação web não tem
+uma imagem com esse nome, o produto é salvo e a vitrine mostra uma imagem quebrada.
 :::
 
 ### POST /products/update {#post-products-update}
@@ -235,7 +236,7 @@ continua sendo 200. `Save` e `FlashDeal` não podem ser removidas aqui, porque p
 | Campo | Regras |
 |---|---|
 | `stockcode` | Não vazio, 2 a 10 caracteres |
-| `promotionalPrice` | Maior que 0. Ele **não** é comparado com o preço do produto. |
+| `promotionalPrice` | Maior que 0. E menor que o preço normal, o que as regras da loja conferem. |
 | `startDateUtc` | Nenhuma. Uma hora no passado significa "comece agora". |
 | `endDateUtc` | No futuro: `'End Date Utc' must be in the future.` E depois do início: `'end Date Utc' must be greater than '...'.` |
 
@@ -246,16 +247,18 @@ As regras da loja são conferidas nesta ordem:
 | 400 | `Promotion {id} overlaps with new promotion for product MG-002 from {start} to {end}.` |
 | 400 | `The product MG-099 was not found.` |
 | 400 | `Product MG-001 is already on sale at 18.9 (regular price 20.5). Schedule the new promotion after the current sale ends.` |
+| 400 | `The promotional price 21 of product MG-001 must be lower than its regular price 20.5.` |
 | 200 | Sem corpo |
 
 - `{id}` é a promoção que já existe. `{start}` e `{end}` são as datas da nova.
 - Duas promoções se sobrepõem se têm qualquer momento em comum. Uma pode começar exatamente quando a outra termina.
   Promoções encerradas também contam, então um início muito no passado, ou ausente, pode bater em uma promoção antiga.
 - A terceira recusa só vale para uma promoção que começaria na hora.
+- Na última, o preço normal de um produto em oferta é o `wasPrice` dele.
 
 Um 200 significa que a promoção foi salva. O preço muda depois, quando o
-[Promotion worker](/pt-BR/services/promotion-worker) a encontra. Se nesse momento o preço promocional não for menor que o
-preço, os workers recusam a promoção, e só os logs deles dizem isso.
+[Promotion worker](/pt-BR/services/promotion-worker) a encontra. Um admin pode baixar o preço normal antes disso. Se ele
+então não for mais maior que o preço promocional, os workers recusam a promoção, e só os logs deles dizem isso.
 
 ### POST /promotions/stop {#post-promotions-stop}
 
@@ -305,7 +308,12 @@ depois que um worker anunciou uma mudança. Ele diz só que algo está diferente
 Veja [O hub de produtos](/pt-BR/services/api/live-updates).
 
 ::: details Chamar os endpoints a partir de um arquivo
-O repositório tem dois arquivos `.http`, `ProductDetails.Api.http` e `ProductDetails.Promotion.Api.http`. Eles vêm do
-template do projeto e chamam um endereço que não existe aqui, então recebem 404. Use `/swagger` ou os comandos de
-[Experimente](/pt-BR/run/try-it).
+O repositório tem dois arquivos `.http`. O Visual Studio, o Rider e a extensão REST Client do Visual Studio Code
+conseguem enviar as requisições que estão neles, com um clique para cada uma.
+
+- [`ProductDetails.Api.http`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Api/ProductDetails.Api.http)
+  pede os produtos com uma consulta GraphQL. Não precisa de token.
+- [`ProductDetails.Promotion.Api.http`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.http)
+  cria uma promoção para `MG-001`. Ponha o token do [`POST /auth/login`](#post-auth-login) na linha que começa com
+  `@Token` e escolha datas que ainda não passaram. Não faça commit do arquivo com o seu token dentro.
 :::

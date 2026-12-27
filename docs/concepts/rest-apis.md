@@ -186,9 +186,9 @@ throw new AdminApiError(
 [Source](https://github.com/fredimachado/ProductDetails/blob/main/src/productdetails-web/src/admin/adminApi.js)
 
 There is a standard for this, [problem details](https://www.rfc-editor.org/rfc/rfc9457), with fixed field names such as
-`title`, `status` and `detail`. The login endpoint's 503 follows it. The exception handler means to. It sets the content
-type `application/problem+json`, but the line after it writes the body with `WriteAsJsonAsync`, which sets the content
-type to `application/json` again, and the field names are its own.
+`title`, `status` and `detail`. The login endpoint's 503 follows it. The exception handler goes half the way. It sends
+the standard's content type, `application/problem+json`, so a program can tell from the header that the body describes
+an error. The field names inside, such as `reason`, are its own.
 
 **Refusals are logged as errors.** The handler writes every exception to the log at the level Error with its stack
 trace, including "Product MG-001 already exists". An admin's typing mistake then looks like a fault of the system, which

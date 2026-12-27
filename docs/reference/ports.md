@@ -67,9 +67,9 @@ which has two profiles. `https` comes first, so it is the one that `dotnet run` 
 | Receiving logs, metrics and traces | `https://localhost:21060` | `http://localhost:19249` |
 | Telling the dashboard about the resources | `https://localhost:22092` | `http://localhost:20142` |
 
-The `http` profile does not start as it is. Aspire refuses unencrypted addresses for its dashboard unless the environment
-variable `ASPIRE_ALLOW_UNSECURED_TRANSPORT` is `true`, and the profile does not set it. Set the variable yourself before
-you use that profile.
+The `http` profile is for a machine where the development certificate for `https` makes trouble. Aspire refuses
+unencrypted addresses for its dashboard unless the environment variable `ASPIRE_ALLOW_UNSECURED_TRANSPORT` is `true`, so
+the profile sets it. Start it with `dotnet run --project src/ProductDetails.AppHost --launch-profile http`.
 
 ## Paths
 

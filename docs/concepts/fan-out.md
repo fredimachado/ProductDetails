@@ -75,7 +75,7 @@ is easy to mix up with fan-out:
 | Here | Product worker and Tagging worker | Not possible yet |
 
 A real system often uses both. Each job has its own queue, and several copies of the same program share it. In this
-project a second copy of a worker cannot join, because each queue belongs to one connection only.
+project a second copy of a worker cannot join. Each queue belongs to one connection only, so the copy stops at startup.
 [Messaging with RabbitMQ](/concepts/messaging) explains the flags behind that, and
 [More than one instance](/beyond/scaling) changes them.
 
@@ -131,8 +131,10 @@ host.UseMessageSubscriber()
 The Promotion worker does not change, and neither do the other two. That is the main reason to choose this design. The
 cost of the next feature does not grow with the number of features that listen already.
 
-Two things to know before you do it. The new worker receives only what is sent while it is running, so it will not learn
-about sales that began before. And emails need more care than prices. With queues as they are today, a restart at the
+Three things to know before you do it. The new worker receives only what is sent while it is running, so it will not
+learn about sales that began before. The same message can also come twice, because the Promotion worker sends it again
+when it could not write down that it had. A price can only be changed once, but a customer would get two emails, so the
+new worker has to remember which promotions it has written about. And with queues as they are today, a restart at the
 wrong moment means that an email is never sent. [Add a message and a consumer](/contributing/add-a-message) goes through
 the steps in this codebase.
 

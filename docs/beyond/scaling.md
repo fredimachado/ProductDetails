@@ -1,16 +1,17 @@
 # More than one instance
 
 ::: tip In short
-Start a second copy of a program and you expect it to share the work. In this project, only the Promotion API and the web
-app would do that today. A second worker or a second Product API can't use the first one's queue and stays idle. A second
-Promotion worker does all the work twice. This page goes through each program, says what breaks and what it would need.
+Start a second copy of a program and you expect it to share the work. In this project, only the Promotion API and the
+web app would do that today. A second worker or a second Product API can't use the first one's queue and stops at
+startup. A second Promotion worker runs, but only repeats what the first one does. This page goes through each program,
+says what gets in the way and what it would need.
 :::
 
 ## A second helper in the shop
 
 When the shop gets busy, Mia hires a second helper. That works if the two share one list of jobs and each takes the next
-one. It fails if the list is in the first helper's pocket. And it goes badly if both get their own copy of the list,
-because then every sticker is put on twice.
+one. It fails if the list is in the first helper's pocket. And nothing is gained if both get their own copy of the list,
+because then the second helper finds every job already done.
 
 A running copy of a program is called an **instance** or a **replica**. There are two reasons to want a second one. The
 first is speed. The second, more common for a shop this size, is that one can stop, for an update or a crash, while the
@@ -20,37 +21,31 @@ other carries on.
 
 | Program | A second copy today | What it needs |
 |---|---|---|
-| Product worker, Tagging worker | Stays idle | A queue that several copies may share |
-| Promotion worker | Publishes promotions twice | A way to claim a promotion |
-| Product API | Answers requests, but misses the workers' changes | One signal that reaches every browser |
+| Product worker, Tagging worker | Stops at startup | A queue that several copies may share |
+| Promotion worker | Publishes promotions twice, which does no harm | A way to claim a promotion |
+| Product API | Stops at startup | A queue for each copy, and a signal that reaches every browser |
 | Promotion API | Works | Nothing new |
 | Web app | Works, it is static files once built | Nothing new |
 
 The migration job is different. It should run once for each new version, not once for each copy.
 
-## A second worker stays idle
+## A second worker stops at startup
 
 The queues are [exclusive](/beyond/durable-messaging), which means only the connection that created them may use them.
-RabbitMQ refuses the second worker with the error `RESOURCE_LOCKED`. The program catches it and goes on:
+RabbitMQ refuses the second worker with the error `RESOURCE_LOCKED`. Nothing catches that error, so the program ends:
 
 ```csharp
 foreach (var handler in _messageSubscriber.Handlers)
 {
-    try
-    {
-        await SubscribeAsync(handler.Key, handler.Value, cancellationToken);
-    }
-    catch (Exception ex)
-    {
-        _logger.LogError(ex, "There was an error while subscribing to RabbitMQ.");
-    }
+    // A failure stops the host: a service that runs without its messages looks healthy and does nothing.
+    await SubscribeAsync(handler.Key, handler.Value, cancellationToken);
 }
 ```
 
 Source: [`RabbitMqConsumerService.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/Messaging/RabbitMqConsumerService.cs)
 
-The second worker logs two errors, one for each kind of message, and keeps running with nothing to do. It never asks
-again. If the first worker stops an hour later, the second one does not take over.
+A program that is gone is easy to notice, and a tool such as Kubernetes starts it again. But the second worker can't
+stand by. It only gets the queue if it starts after the first one has left.
 
 With a queue that is not exclusive, both copies read from the same one, and RabbitMQ gives each message to one of them.
 These are [competing consumers](https://www.enterpriseintegrationpatterns.com/patterns/messaging/CompetingConsumers.html).
@@ -76,11 +71,15 @@ about a product handled strictly in order, a worker needs one queue for both kin
 [Messages that survive](/beyond/durable-messaging#what-gets-harder) suggests.
 :::
 
-## A second Promotion worker does everything twice
+## A second Promotion worker repeats everything
 
 Both copies wake up every few seconds and ask MongoDB for promotions that are due. Say both read the strings'
-promotion before either has marked it. Then both mark it, both publish it, and the Tagging worker puts on
-[two Save tags](/beyond/duplicates-and-conflicts). Nothing stops the second one, because the mark has no condition:
+promotion before either has marked it. Then both publish it and both mark it. The Product worker refuses the second
+message with an error in its log, and the Tagging worker [skips it](/beyond/duplicates-and-conflicts). The shop looks
+right, and the second copy has done nothing useful. A receiver that can't take back what it did, such as one that sends
+an email, would be a different story.
+
+Nothing stops the second copy, because the mark has no condition:
 
 ```csharp
 await Db.Update<PromotionEntity>()
@@ -91,13 +90,13 @@ await Db.Update<PromotionEntity>()
 
 Source: [`PromotionRepository.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/Data/Promotions/PromotionRepository.cs)
 
-The smallest fix is to make the mark a **claim**. Add "and it is not marked yet" to the match, and publish only if the
-update changed something. MongoDB lets exactly one of the two win. The exercise in
-[Add an endpoint](/contributing/add-an-endpoint) writes that change for another reason, and it helps here too.
+A **claim** lets exactly one copy win. It is an update with a condition, such as "and nobody has claimed it yet", made
+before publishing. MongoDB changes the record for one of the two, and only that one publishes. The exercise in
+[Add an endpoint](/contributing/add-an-endpoint) uses a conditional change of the same kind.
 
-A claim has a price. If the winner crashes before it publishes, the loser will not repair it. That is the gap on
-[The outbox](/beyond/outbox), and the swap described there removes the claim again. Then both copies may publish, and the
-handlers have to accept a repeat.
+A claim has a price. If the winner crashes before it publishes, the loser will not repair it. Publishing first and
+marking second, as [The outbox](/beyond/outbox) explains, exists to avoid that gap. So a claim needs a time limit, after
+which the other copy may take over. While a repeat costs only a line in the log, the claim is hardly worth it.
 
 ::: details Or let only one copy work: a lease
 A **lease** is a record that says "copy A does this work until 10:05". Copy A renews it while it is alive. If it
@@ -108,35 +107,35 @@ A lease saves work, but it is not a guarantee. A copy can pause for longer than 
 notices. The handlers still have to accept a repeat now and then.
 :::
 
-## A second Product API misses changes
+## A second Product API can't start
 
-The API answers GraphQL and REST requests from MongoDB, so any copy can do it. Tokens work on every copy as well, because
-all of them check the signature with the same key. Three other things live inside one process:
+The API answers GraphQL and REST requests from MongoDB, so any copy could do it. Tokens would work on every copy as
+well, because all of them check the signature with the same key. Three other things live inside one process:
+
+**The queue.** Copy B can't subscribe, for the same reason as the workers, so it stops at startup. With a queue of its
+own it would start, and then the next point matters.
 
 **The connection to each browser.** The storefront keeps a [SignalR](/concepts/real-time) connection open to one copy.
-"Tell everyone" means everyone connected to that copy. When Mia edits a product, the request reaches copy A, and visitors
-connected to copy B see nothing.
+"Tell everyone" means everyone connected to that copy. If Mia edits a product and the request reaches copy A, visitors
+connected to copy B see nothing until they reload.
 
-**The queue.** Copy B can't subscribe either, for the same reason as the workers. So its visitors also miss every sale
-that begins or ends. They see the right prices after a reload.
-
-**The login limit.** It counts five attempts a minute for each address, in memory. Two copies allow up to ten.
+**The login limit.** It counts five attempts a minute for each address, in memory. Two copies would allow up to ten.
 
 ```mermaid
 flowchart TB
   W["Product worker"] --> Q["One exclusive queue"]
   Q --> A["Product API, copy A"]
-  Q -. "refused" .-> B["Product API, copy B"]
-  A --> V1["Leo sees the sale at once"]
-  B --> V2["Another visitor sees it after a reload"]
+  Q -. "refused" .-> B["Copy B stops at startup"]
+  A --> V["Every visitor is connected to copy A"]
 ```
 
-There are two ways to reach every browser:
+There are two ways to run several copies and still reach every browser:
 
 1. **A backplane.** The copies pass signals to each other through a shared service, usually Redis. ASP.NET Core has
-   [`AddStackExchangeRedis`](https://learn.microsoft.com/aspnet/core/signalr/redis-backplane) for this. One copy
-   receives the message, and all of them tell their browsers. It is little code and one more server to run. NCafe does
-   this for its [two copies of the Barista](https://fredimachado.github.io/NCafe/services/barista/replicas).
+   [`AddStackExchangeRedis`](https://learn.microsoft.com/aspnet/core/signalr/redis-backplane) for this. The copies share
+   one queue that is not exclusive. One copy receives the message, and all of them tell their browsers. It is little
+   code and one more server to run. NCafe does this for its
+   [two copies of the Barista](https://fredimachado.github.io/NCafe/services/barista/replicas).
 2. **A queue for each copy.** If every copy adds something unique to its queue's name, each one gets its own copy of
    every message. Then the temporary, exclusive queue is exactly right. The API would also have to publish
    `ProductChangedMessage` after Mia's edits, instead of telling only its own browsers.
@@ -162,13 +161,10 @@ both as a service instead.
 
 ## What this project would add first
 
-1. **Log and stop when a subscription fails,** instead of running idle. Something can then restart the program, and a
-   person can see that it is not working.
-2. **A conditional mark in the Promotion worker.** It is a small change and makes a second copy harmless on ordinary
-   days.
-3. **Shared queues with a single active consumer** for the two workers, together with
-   [durable queues](/beyond/durable-messaging).
-4. **A queue for each copy of the Product API,** and sticky sessions. That needs no new server.
+1. **Shared queues with a single active consumer** for the two workers, together with
+   [durable queues](/beyond/durable-messaging). Then a second copy can stand by instead of stopping.
+2. **A queue for each copy of the Product API,** and sticky sessions. That needs no new server.
+3. **A claim with a time limit, or a lease, in the Promotion worker,** as soon as a repeated message costs something.
 
 Until then, the rule is simple: run one of each.
 

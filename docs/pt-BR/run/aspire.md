@@ -89,24 +89,27 @@ flowchart TB
   WK["os três workers"]
   WEB["productdetails-web"]
 
-  M --> MIG & API & PAPI & WK
+  M --> MIG
+  MIG --> API & PAPI & WK
   R --> API & PAPI & WK
   API --> WEB
   PAPI --> WEB
 ```
 
 1. O Aspire inicia os contêineres `mongodb` e `rabbitmq` e espera os dois informarem que estão saudáveis.
-2. Ele inicia o job de migração, as duas APIs e os três workers. O job só espera pelo MongoDB.
-3. Quando as duas APIs estão rodando, ele inicia a aplicação web.
+2. Assim que o MongoDB está pronto, ele inicia o job de migração, `productdetails-dbmigration`. O job cria as coleções e
+   os índices e termina.
+3. Quando o job terminou, ele inicia as duas APIs e os três workers.
+4. Quando as duas APIs estão rodando, ele inicia a aplicação web.
 
-O `productdetails-dbmigration` cria as coleções e os índices e termina. No painel ele aparece como finalizado enquanto o
-resto continua rodando. Isso é normal.
+No painel, o job de migração aparece como finalizado enquanto o resto continua rodando. Isso é normal.
 
-::: details Ninguém espera pelo job de migração
-As APIs e os workers iniciam ao mesmo tempo que o job de migração, então na primeiríssima vez eles podem estar rodando
-antes de os índices existirem. O MongoDB cria uma coleção que falta quando algo é escrito nela pela primeira vez, e por
-isso eles funcionam mesmo assim. O índice que impede dois produtos de terem o mesmo código pode aparecer um instante
-depois da API que insere produtos. [Migração do banco de dados](/pt-BR/services/db-migration) olha isso mais de perto.
+::: details Por que todos esperam pelo job de migração
+O job cria o índice que impede dois produtos de terem o mesmo código. Se a Product API iniciasse ao lado dele, essa
+regra faltaria por um instante na primeiríssima vez.
+
+A espera também significa que um job que falha impede as APIs e os workers de iniciar. Se eles nunca saem da espera,
+olhe primeiro o log do job. [Migração do banco de dados](/pt-BR/services/db-migration) fala mais sobre ele.
 :::
 
 ## O painel {#the-dashboard}

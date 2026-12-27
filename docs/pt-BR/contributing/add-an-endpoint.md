@@ -13,14 +13,14 @@ Mia planejou uma oferta para sexta-feira e depois fica sabendo que as cordas só
 precisa sair do calendário.
 
 Se hoje é quinta, é só tirar o bilhete. Fica interessante na sexta às nove, quando um ajudante já está lendo o bilhete e
-pegando os adesivos. Aí Mia não pode tirá-lo sem dizer nada. Ou o bilhete some antes de o ajudante ler, ou a oferta começou
-e precisa ser encerrada do jeito normal. Nada entre as duas coisas é permitido.
+pegando os adesivos. Aí Mia não pode tirá-lo sem dizer nada. Então a loja cria uma regra. Um bilhete pode ser retirado
+até um minuto antes da sua hora. Depois disso a oferta começa, e precisa ser encerrada do jeito normal.
 
 ## O que construir {#what-to-build}
 
 - **A requisição** é `POST /promotions/cancel` com o ID da promoção, só para admins.
-- **Funciona** enquanto o Promotion worker não publicou a promoção.
-- **Responde 400** se a promoção já foi publicada ou não existe.
+- **Funciona** enquanto falta mais de um minuto para o começo da promoção.
+- **Responde 400** se a promoção já começou, está prestes a começar ou não existe.
 
 Duas decisões vêm antes.
 
@@ -36,9 +36,9 @@ Estes são os arquivos, na ordem desta página:
 | Camada | Arquivo | Mudança |
 |---|---|---|
 | Testes | `CancelPromotionCommandHandlerTests.cs` | novo |
-| Testes | `Fakes.cs`, `PromotionSchedulerTests.cs` | editar |
+| Testes | `Fakes.cs` | editar |
 | Domain | `PromotionNotScheduledException.cs`, `CancelPromotionCommand.cs` | novos |
-| Domain | `IProductRepository.cs`, `PromotionScheduler.cs` | editar |
+| Domain | `IPromotionRepository.cs` | editar |
 | Infrastructure | `PromotionRepository.cs` | editar |
 | Promotion API | `Promotions/Cancel/`, quatro arquivos | novos |
 
@@ -64,7 +64,8 @@ public class CancelPromotionCommandHandlerTests
 
     public CancelPromotionCommandHandlerTests()
     {
-        _handler = new CancelPromotionCommandHandler(_promotions);
+        _handler = new CancelPromotionCommandHandler(
+            _promotions, new FakeTimeProvider(Now));
     }
 
     [Fact]
@@ -81,14 +82,19 @@ public class CancelPromotionCommandHandlerTests
         _promotions.Inserted.Should().ContainSingle().Which.Should().Be(kept);
     }
 
-    [Fact]
-    public async Task Handle_PromotionAlreadyPublished_ThrowsAndKeepsIt()
+    [Theory]
+    [InlineData(-1, false)] // due, so the scheduler may be publishing it right now
+    [InlineData(1, false)] // starts in exactly one minute
+    [InlineData(2, true)] // published early by a worker whose clock is ahead
+    public async Task Handle_PromotionBegunOrAboutTo_ThrowsAndKeepsIt(
+        int startsInMinutes, bool published)
     {
-        var running = _promotions.Add(
-            new Promotion("MG-001", 80m, Now.AddDays(-1), Now.AddDays(1)), published: true);
+        var promotion = _promotions.Add(
+            new Promotion("MG-001", 80m, Now.AddMinutes(startsInMinutes), Now.AddDays(1)),
+            published);
 
         var act = () => _handler.Handle(
-            new CancelPromotionCommand(running.PromotionId!), CancellationToken.None);
+            new CancelPromotionCommand(promotion.PromotionId!), CancellationToken.None);
 
         await act.Should().ThrowAsync<PromotionNotScheduledException>();
         _promotions.Inserted.Should().ContainSingle();
@@ -115,7 +121,8 @@ Dois arquivos novos em `src/ProductDetails.Domain`. Primeiro o erro, `Exceptions
 namespace ProductDetails.Domain.Exceptions;
 
 public sealed class PromotionNotScheduledException(string promotionId)
-    : DomainException($"Promotion {promotionId} is not waiting to start, so it can't be cancelled.")
+    : DomainException($"Promotion {promotionId} has begun, is about to or does not exist, "
+        + "so it can't be cancelled.")
 {
     public string PromotionId { get; } = promotionId;
 }
@@ -134,17 +141,22 @@ namespace ProductDetails.Domain.Promotions.Commands;
 
 public sealed record CancelPromotionCommand(string PromotionId) : IRequest;
 
-public sealed class CancelPromotionCommandHandler(IPromotionRepository promotionRepository)
-    : IRequestHandler<CancelPromotionCommand>
+public sealed class CancelPromotionCommandHandler(
+    IPromotionRepository promotionRepository,
+    TimeProvider timeProvider) : IRequestHandler<CancelPromotionCommand>
 {
+    // The scheduler works on promotions whose start has come. Stay well away from that moment.
+    private static readonly TimeSpan SafetyMargin = TimeSpan.FromMinutes(1);
+
     private readonly IPromotionRepository _promotionRepository = promotionRepository;
+    private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task Handle(
         CancelPromotionCommand request, CancellationToken cancellationToken)
     {
-        // One conditional delete, so a promotion the scheduler has just published stays.
+        // One conditional delete, so nothing can change between a look and the delete.
         var deleted = await _promotionRepository.DeleteScheduledAsync(
-            request.PromotionId, cancellationToken);
+            request.PromotionId, _timeProvider.GetUtcNow() + SafetyMargin, cancellationToken);
         if (!deleted)
         {
             throw new PromotionNotScheduledException(request.PromotionId);
@@ -153,31 +165,22 @@ public sealed class CancelPromotionCommandHandler(IPromotionRepository promotion
 }
 ```
 
-O handler não lê a promoção antes. "Olhar, depois apagar" deixaria um momento entre as duas coisas em que o worker
-poderia publicá-la. Em vez disso, a condição viaja junto com a operação de apagar, e o banco de dados confere as duas
-coisas num passo só.
+O handler não lê a promoção antes. "Olhar, depois apagar" deixaria um momento entre as duas coisas em que algo poderia
+mudar. Em vez disso, a condição viaja junto com a operação de apagar, e o banco de dados confere as duas coisas num
+passo só.
 
 ## Passo 3: a promessa do repositório {#step-3-the-repository-s-promise}
 
-`IPromotionRepository` fica em `src/ProductDetails.Domain/Promotions/IProductRepository.cs`. O nome do arquivo é um deslize
-no repositório, e a interface dentro dele é a certa. Troque a linha com `SetPublishedDateAsync` por estes dois métodos:
+A interface fica em `src/ProductDetails.Domain/Promotions/IPromotionRepository.cs`. Acrescente um método a ela:
 
 ```csharp
-/// <summary>Marks a promotion as published.</summary>
-/// <returns>False when it was already marked or no longer exists.</returns>
-Task<bool> SetPublishedDateAsync(string promotionId, CancellationToken cancellationToken);
-
-/// <summary>Deletes a promotion that was never published.</summary>
-/// <returns>False when there is no such promotion or it was published.</returns>
-Task<bool> DeleteScheduledAsync(string promotionId, CancellationToken cancellationToken);
+/// <summary>Deletes a promotion that starts after the given time and was never published.</summary>
+/// <returns>False when there is no such promotion.</returns>
+Task<bool> DeleteScheduledAsync(
+    string promotionId, DateTimeOffset startsAfterUtc, CancellationToken cancellationToken);
 ```
 
-Por que mudar o primeiro? Pense na sexta às nove. O worker lê as promoções que estão na hora, e as cordas estão entre elas.
-Então Mia cancela, e a promoção é apagada. Então o worker a marca como publicada, o que não muda nada, porque ela não existe
-mais, e **publica mesmo assim**. A oferta começa, nenhuma promoção está guardada para ela, e nada nunca vai encerrá-la.
-
-Então o worker precisa saber se a sua marca deu certo. Com as duas condições no lugar, apagar e marcar se excluem. O MongoDB
-faz uma delas primeiro, e a outra não encontra nada.
+"Nunca publicada" parece bastar. Por que também a hora do começo? Pense na sexta às nove:
 
 ```mermaid
 sequenceDiagram
@@ -188,83 +191,61 @@ sequenceDiagram
   M-->>W: as cordas
   A->>M: apague, se não foi publicada
   M-->>A: apagada
-  W->>M: marque, se não foi publicada
+  Note over W: publica as cordas
+  W->>M: marque
   M-->>W: nada mudou
-  Note over W: pula essa promoção
 ```
 
-## Passo 4: o scheduler pergunta antes de publicar {#step-4-the-scheduler-asks-before-it-publishes}
+O worker publica uma promoção primeiro e a marca depois. Enquanto ele publica as cordas, o registro ainda não mostra
+isso. Então a operação de apagar dá certo, e a oferta começa do mesmo jeito. Nenhuma promoção está mais guardada para
+ela, e nada nunca vai encerrá-la.
 
-Em `src/ProductDetails.Domain/Promotions/PromotionScheduler.cs`, troque as três instruções no fim de
-`PublishStartedPromotions` por estas:
+## Passo 4: o scheduler fica como está {#step-4-the-scheduler-stays-as-it-is}
 
-```csharp
-var marked = await promotionRepository.SetPublishedDateAsync(
-    promotion.PromotionId!, cancellationToken);
-if (!marked)
-{
-    logger.LogInformation("Promotion {PromotionId} was cancelled or already published.",
-        promotion.PromotionId);
-    continue;
-}
+Para apagar com segurança, é preciso uma linha que o worker nunca cruze, e ela já existe. O `PromotionScheduler` só
+publica promoções cujo começo já chegou. Se o cancelamento fica do outro lado dessa linha, os dois nunca mexem na mesma
+promoção:
 
-logger.LogInformation("Publishing promotion: {@Promotion}", promotion);
+| Tempo até o começo | Cancelar | Promotion worker |
+|---|---|---|
+| Mais de um minuto | Apaga a promoção | Não mexe nela |
+| Um minuto ou menos | Responde 400 | Não mexe nela |
+| Nenhum, o começo chegou | Responde 400 | Publica a promoção |
 
-await publisher.Publish(new ProductPromotionMessage(
-    promotion.PromotionId!,
-    promotion.Stockcode,
-    product.Price,
-    promotion.PromotionalPrice,
-    promotion.EndDateUtc));
-```
+O minuto do meio existe porque a API e o worker são dois programas. Uma requisição leva um instante para chegar ao banco
+de dados, e dois computadores nunca mostram exatamente a mesma hora. Se o relógio do worker estivesse mais de um minuto
+adiantado, ele poderia publicar uma promoção que a API ainda considera planejada. Depois que essa promoção é marcada, a
+condição "nunca publicada" a protege.
 
-Esta regra precisa de um teste próprio. Acrescente-o a `PromotionSchedulerTests.cs`:
+A regra tem um pequeno custo. No último minuto, e até o preço novo estar no produto, Mia não consegue nem cancelar nem
+encerrar a oferta. Pouco depois, o **Stop** funciona.
 
-```csharp
-[Fact]
-public async Task RunAsync_PromotionCancelledMeanwhile_IsNotPublished()
-{
-    var promotion = _promotions.Add(
-        new Promotion("MG-001", 80m, Now.AddMinutes(-1), Now.AddDays(1)));
-    _promotions.CancelledMeanwhile = promotion.PromotionId;
+::: details Por que não deixar o worker olhar de novo antes de publicar?
+Isso deixaria o momento perigoso mais curto, sem eliminá-lo. Mia ainda poderia cancelar entre a segunda olhada e a
+mensagem.
 
-    await _scheduler.RunAsync(Now, CancellationToken.None);
-
-    _publisher.Published.Should().BeEmpty();
-}
-```
+Marcar primeiro e publicar depois eliminaria esse momento, se a marca também conferisse que a promoção ainda existe. Mas
+traria de volta um problema pior. Com o RabbitMQ fora do ar, a promoção ficaria marcada e nunca seria anunciada, e
+nenhuma passada seguinte tentaria de novo. É por isso que o [Promotion worker](/pt-BR/services/promotion-worker) publica
+primeiro. Uma funcionalidade nova não deve abrir mão do que uma antiga protege.
+:::
 
 ## Passo 5: ensine o fake {#step-5-teach-the-fake}
 
-Os testes usam `FakePromotionRepository`, em `Fakes.cs`, que precisa cumprir as mesmas promessas que o repositório de
-verdade. Troque o `SetPublishedDateAsync` dele por isto:
+Os testes usam `FakePromotionRepository`, em `Fakes.cs`, que precisa cumprir a mesma promessa que o repositório de
+verdade:
 
 ```csharp
-// A promotion ID here plays an admin who cancels it while the scheduler works.
-public string? CancelledMeanwhile { get; set; }
-
-public Task<bool> SetPublishedDateAsync(
-    string promotionId, CancellationToken cancellationToken)
-{
-    var row = _rows.SingleOrDefault(
-        r => r.Promotion.PromotionId == promotionId && !r.Published);
-    if (row is null || promotionId == CancelledMeanwhile)
-    {
-        return Task.FromResult(false);
-    }
-
-    row.Published = true;
-    return Task.FromResult(true);
-}
-
 public Task<bool> DeleteScheduledAsync(
-    string promotionId, CancellationToken cancellationToken)
-    => Task.FromResult(
-        _rows.RemoveAll(r => r.Promotion.PromotionId == promotionId && !r.Published) == 1);
+    string promotionId, DateTimeOffset startsAfterUtc, CancellationToken cancellationToken)
+    => Task.FromResult(_rows.RemoveAll(r => r.Promotion.PromotionId == promotionId
+        && !r.Published
+        && r.Promotion.StartDateUtc > startsAfterUtc) == 1);
 ```
 
-Não dá para testar uma disputa torcendo por um momento ruim. A propriedade `CancelledMeanwhile` faz o momento ruim acontecer
-sempre.
+Não dá para testar uma disputa torcendo por um momento ruim. Aqui nem é preciso. A regra é sobre uma hora, e o teste
+acerta o relógio: uma promoção que está na hora, uma que começa em exatamente um minuto e uma que foi publicada cedo
+demais.
 
 Os testes do domínio já podem rodar:
 
@@ -274,35 +255,27 @@ dotnet test tests/ProductDetails.Domain.Tests
 
 ## Passo 6: o repositório de verdade {#step-6-the-real-repository}
 
-Em `src/ProductDetails.Infrastructure/Data/Promotions/PromotionRepository.cs`, acrescente `using MongoDB.Driver;` no começo
-e troque `SetPublishedDateAsync`:
+Em `src/ProductDetails.Infrastructure/Data/Promotions/PromotionRepository.cs`, acrescente `using MongoDB.Driver;` no
+começo e este método:
 
 ```csharp
-public async Task<bool> SetPublishedDateAsync(
-    string promotionId, CancellationToken cancellationToken)
-{
-    var result = await Db.Update<PromotionEntity>()
-        .Match(p => p.ID == promotionId && p.PublishedDateUtc == null)
-        .Modify(p => p.PublishedDateUtc, DateTimeOffset.UtcNow)
-        .ExecuteAsync(cancellationToken);
-
-    return result.ModifiedCount == 1;
-}
-
 public async Task<bool> DeleteScheduledAsync(
-    string promotionId, CancellationToken cancellationToken)
+    string promotionId, DateTimeOffset startsAfterUtc, CancellationToken cancellationToken)
 {
     var result = await Db.Collection<PromotionEntity>().DeleteOneAsync(
-        p => p.ID == promotionId && p.PublishedDateUtc == null, cancellationToken);
+        p => p.ID == promotionId
+            && p.PublishedDateUtc == null
+            && p.StartDateUtc > startsAfterUtc,
+        cancellationToken);
 
     return result.DeletedCount == 1;
 }
 ```
 
 ::: details Por que não DB.DeleteAsync, do MongoDB.Entities?
-O projeto usa o [MongoDB.Entities](https://mongodb-entities.com/) para todo o resto, e ele tem um `DeleteAsync` que recebe
-uma condição. Mas esse método trabalha em dois passos. Primeiro procura os IDs que combinam, e depois apaga esses IDs. Entre
-os dois, o worker poderia marcar a promoção, e ela seria apagada do mesmo jeito.
+O projeto usa o [MongoDB.Entities](https://mongodb-entities.com/) para todo o resto, e ele tem um `DeleteAsync` que
+recebe uma condição. Mas esse método trabalha em dois passos. Primeiro procura os IDs que combinam, e depois apaga esses
+IDs. Entre os dois, a promoção poderia mudar, e seria apagada do mesmo jeito.
 
 `Collection<T>()` dá a coleção do driver do próprio MongoDB. O `DeleteOneAsync` dela envia a condição junto com a
 operação de apagar, e o MongoDB aplica as duas coisas ao documento
@@ -385,7 +358,7 @@ public class Summary : Summary<Endpoint>
     public Summary()
     {
         Summary = "Cancels a scheduled promotion";
-        Description = "Deletes a promotion that has not been published yet.";
+        Description = "Deletes a promotion whose start is more than a minute away.";
         ExampleRequest = new Request("6750a1b2c3d4e5f607182930");
     }
 }
@@ -441,8 +414,8 @@ Termine com [Rode as verificações](/pt-BR/contributing/checks).
 
 <div class="deeper">
 
-**Para ir mais fundo:** a marca com condição do passo 6 também ajuda quando rodam duas cópias do Promotion worker, como
-explica [Mais de uma instância](/pt-BR/beyond/scaling). [Comandos e handlers](/pt-BR/concepts/commands) cobre o padrão do
-passo 2.
+**Para ir mais fundo:** duas cópias do Promotion worker precisariam de uma mudança com condição parecida com a do passo
+6, como explica [Mais de uma instância](/pt-BR/beyond/scaling). [Comandos e handlers](/pt-BR/concepts/commands) cobre o
+padrão do passo 2.
 
 </div>

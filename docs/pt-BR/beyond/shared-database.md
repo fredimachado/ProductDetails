@@ -130,11 +130,12 @@ etiquetas para toda página. Alguém precisa ser o dono delas.
 
 ## O que fica mais difícil depois de dividir {#what-gets-harder-after-a-split}
 
-- **A cópia se atrasa.** Mia baixa um preço, e uma oferta do mesmo produto começa um segundo depois. A mensagem de início
-  ainda pode levar o preço normal antigo. A verificação final tem de acontecer onde está o dono dos dados, no Product
-  worker.
-- **Uma recusa precisa de um caminho de volta.** Hoje o Product worker lança uma exceção se o preço de oferta é alto
-  demais, e a mensagem é descartada. Depois de dividir, o lado das promoções acreditaria que a oferta está valendo. O
+- **A cópia se atrasa.** Mia baixa um preço, e uma oferta do mesmo produto começa um segundo depois. A mensagem de
+  início ainda pode levar o preço normal antigo. A verificação final tem de acontecer onde está o dono dos dados, no
+  Product worker.
+- **Uma recusa precisa de um caminho de volta.** A Promotion API compara os preços quando Mia cria uma promoção, mas o
+  preço normal pode baixar antes de a oferta começar. Aí o Product worker lança uma exceção, e a mensagem é descartada.
+  Depois de dividir, o lado das promoções acreditaria que a oferta está valendo. O
   Product worker teria de responder com uma mensagem como "oferta recusada".
 - **Mensagens perdidas causam estrago duradouro.** Uma mensagem perdida é uma cópia que fica errada. Então
   [filas duráveis](/pt-BR/beyond/durable-messaging) e [um outbox](/pt-BR/beyond/outbox) vêm antes, e não depois.

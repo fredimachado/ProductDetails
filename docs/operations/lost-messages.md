@@ -2,7 +2,7 @@
 
 ::: tip In short
 A sale starts or ends when two workers each receive a message. In this project a message can get lost, and nothing sends
-it again. Then a sale never appears, or never goes away. This page shows the four ways it happens, how to see which
+it again. Then a sale never appears, or never goes away. This page shows the three ways it happens, how to see which
 worker missed what, and how to repair it by hand.
 :::
 
@@ -15,19 +15,23 @@ strings stay at $9.00, today and next month.
 Nobody made a mistake that you could point at. The call was made, and the calendar says so. You only find out by looking
 at the shelf.
 
-## Four ways to lose one
+## Three ways to lose one
 
 | How | What is lost |
 |---|---|
 | **The worker was not there.** A queue lives only as long as its worker is connected. RabbitMQ drops a message that finds no queue, and does not tell the sender | Every message sent while the worker is away |
 | **The queue went away with messages in it.** The worker stopped, its connection broke, or RabbitMQ restarted | What was waiting, and the message that was being handled |
 | **The handler failed.** The worker tells RabbitMQ to drop the message, and there is no [dead-letter queue](https://www.rabbitmq.com/docs/dlx), a place for failed messages | That message, for that worker |
-| **It was never sent.** The Promotion worker marks the promotion first and publishes afterwards. RabbitMQ was away, or the program stopped in between | That message, for both workers |
 
-Each worker has its own queues, so in the first three cases one of them can miss a message that the other one got.
+Each worker has its own queues, so one of them can miss a message that the other one got.
 
-This is called **at most once** delivery: a message arrives once or not at all. The library's defaults for a queue
-declared with only a name lead to it, and [The messaging code](/services/messaging-library) goes through them.
+This is called **at most once** delivery: a message that is sent once arrives once or not at all. The library's defaults
+for a queue declared with only a name lead to it, and [The messaging code](/services/messaging-library) goes through
+them.
+
+A message that was never sent is not on the list. The Promotion worker waits until RabbitMQ confirms a message, and
+marks the promotion only after that. If RabbitMQ is away, the promotion stays unmarked, and the next pass
+[tries again](/services/promotion-worker#publish-first-then-mark).
 
 ::: details The one message that may get lost
 `ProductChangedMessage` tells the Product API to signal the storefronts. If it is lost, the data is still right, and an
@@ -61,16 +65,16 @@ seconds first.
 
 | The promotion | The product or its tags | Verdict |
 |---|---|---|
-| `PublishedDateUtc` is `null` | Any | Not announced yet. Check that the Promotion worker runs |
+| `PublishedDateUtc` is `null` | Any | Not announced yet. Check that the Promotion worker runs, and look for "Promotion pass failed." in its log |
 | `PublishedDateUtc` set, `PublishedExpiry` is `null`, end ahead | Product has another `PromotionId`, or `null` | The Product worker missed the start |
 | The same | No `Save` tag with this `PromotionId` | The Tagging worker missed the start |
 | `PublishedExpiry` is `true` | Product still has this `PromotionId` | The Product worker missed the end |
 | `PublishedExpiry` is `true` | A tag with this `PromotionId` has `IsEnabled: true` | The Tagging worker missed the end |
 
-The logs say why. In the worker that missed it, look for "Error while handling message." around that time. If there is an
-error, the worker had the message and dropped it, and the reason is in the entry. If the reason is a broken rule, such
-as a sale price above the regular one, sending the message again gives the same error. If there is no entry at all, the
-message never arrived.
+The logs say why. In the worker that missed it, look for "Error while handling message." around that time. If there is
+an error, the worker had the message and dropped it, and the reason is in the entry. If the reason is a broken rule,
+such as a sale price that is no longer below the regular one, sending the message again gives the same error. If there
+is no entry at all, the message never arrived.
 
 [What to watch in production](/beyond/monitoring) has queries that search all products at once.
 
@@ -95,8 +99,8 @@ Which repair fits depends on what was missed:
 | Missed | By whom | Repair |
 |---|---|---|
 | The end | Either worker, or both | [Clear the mark for the end](#a-lost-end-the-sale-stays) |
-| The start | Both workers | [Clear the mark for the start](#a-lost-start-the-sale-never-appears) |
-| The start | Only one worker | [Send the message to that worker](#only-one-worker-missed-the-start) |
+| The start | Both workers, or only the Product worker | [Clear the mark for the start](#a-lost-start-the-sale-never-appears) |
+| The start | Only the Tagging worker | [Send the message to that worker](#only-the-tagging-worker-missed-the-start) |
 
 Before you start, make sure that all three workers are running and that the five queues exist on RabbitMQ's management
 page. Otherwise the repeated message is lost too.
@@ -118,30 +122,27 @@ leaves that sale alone.
 
 ### A lost start: the sale never appears
 
-If **both** workers missed it, clear the other mark:
+If both workers missed it, or only the Product worker did, clear the other mark:
 
 ```js
 db.Promotions.updateOne({ _id: "<promotion id>" }, { $set: { PublishedDateUtc: null } })
 ```
 
-The next pass announces the sale, as long as its end is still ahead.
+The next pass announces the sale to both workers, as long as its end is still ahead. If the Tagging worker had the
+message the first time, the product has the tags of this promotion already, and it adds nothing.
 
-::: warning Only do this if the product is not on sale
-Suppose only the Tagging worker missed the start, and the product already has the sale price. If you clear
-`PublishedDateUtc` now, the Promotion worker sees a promotion that is not announced and a product that is on sale, so it
-waits. It also announces ends only for promotions that have the mark. So this sale would never end. If it has happened,
-set `PublishedDateUtc` to a date again, for example `new Date()`.
+::: details Why this does not bring back a lost badge
+Suppose only the Tagging worker missed the start, so the product has the sale price already. If you clear
+`PublishedDateUtc` now, the next pass finds this promotion's own sale on the product. It takes that as proof that the
+start was announced, sets the mark again and sends nothing. The badge stays away, and nothing is broken.
 :::
 
-### Only one worker missed the start
+### Only the Tagging worker missed the start
 
-Send the message again, to that worker only. Announcing it to both would give a product that already has a **Save** badge
-a second one.
+Send the message again, to that worker only.
 
 1. Open RabbitMQ's management page at `http://localhost:45672` and log in as [Look inside](/run/look-inside) describes.
-2. On **Queues and Streams**, open the queue of the worker that missed it:
-   `productdetails-worker/promotion.product_promotion_message` for the price, or
-   `tagging-worker/promotion.product_promotion_message` for the tags.
+2. On **Queues and Streams**, open the queue `tagging-worker/promotion.product_promotion_message`.
 3. Under **Publish message**, put this in **Payload**, with the values of your promotion, and publish it:
 
 ```json
@@ -154,12 +155,11 @@ a second one.
 }
 ```
 
-`Price` is the **regular** price, so take `WasPrice` if the product is on sale already. The names must be written
-exactly like this. Do it only while the end is ahead. The promotion still has its mark, so the end will be announced as
-usual.
+`Price` is the **regular** price. The product is on sale, so take its `WasPrice`. The names must be written exactly like
+this. Do it only while the end is ahead. The promotion still has its mark, so the end will be announced as usual.
 
-If only the badge is missing, there is a way without any of this: click **Stop**, wait until the regular price is back,
-and create the promotion again.
+There is also a way without any of this: click **Stop**, wait until the regular price is back, and create the promotion
+again.
 
 ### Start over
 
@@ -169,9 +169,10 @@ workers must be running.
 
 ## Preventing it
 
-Repairing by hand works for one sale on one machine. A real shop would change three things: queues that stay when a
-worker is away, a second try when a handler fails, and a mark that is set only after the message is safely out.
-[Messages that survive](/beyond/durable-messaging) covers the first two and [The outbox](/beyond/outbox) the third.
+Repairing by hand works for one sale on one machine. A real shop would change two things: queues that stay when a worker
+is away, and a second try when a handler fails. [Messages that survive](/beyond/durable-messaging) covers both. A third
+thing is in place already, a mark that is set only after the message is safely at RabbitMQ.
+[The outbox](/beyond/outbox) explains what it protects.
 
 <div class="deeper">
 
