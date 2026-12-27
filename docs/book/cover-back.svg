@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1800 1448">
+  <!-- Matches the left edge of cover-front.svg. The straight runs cross the variable-width spine. -->
+<path d="M0 1090H640a110 110 0 0 0 110-110 210 210 0 0 1 210-210h840" fill="none" stroke="#ef380a" stroke-width="26" stroke-linejoin="round"/>
+<path d="M0 1140H640a160 160 0 0 0 160-160 160 160 0 0 1 160-160h840" fill="none" stroke="#efa609" stroke-width="26" stroke-linejoin="round"/>
+<path d="M0 1190H640a210 210 0 0 0 210-210 110 110 0 0 1 110-110h840" fill="none" stroke="#064c4a" stroke-width="26" stroke-linejoin="round"/>
+<circle cx="260" cy="1190" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="560" cy="1140" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="750" cy="980" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="120" cy="1090" r="14" fill="#222019"/>
+<circle cx="420" cy="1090" r="14" fill="#222019"/>
+<circle cx="960" cy="870" r="14" fill="#222019"/>
+<circle cx="1060" cy="770" r="14" fill="#222019"/>
+</svg>

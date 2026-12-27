@@ -1,0 +1,91 @@
+/* Indigo colors for the default VitePress theme. */
+:root {
+  --vp-c-brand-1: #3b3f9e;
+  --vp-c-brand-2: #5257b8;
+  --vp-c-brand-3: #6a70c9;
+  --vp-c-brand-soft: rgba(106, 112, 201, 0.14);
+
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(120deg, #2a2d7c 10%, #7a7fd6);
+  --vp-home-hero-image-background-image: linear-gradient(-45deg, #7a7fd655 50%, #2a2d7c55 50%);
+  --vp-home-hero-image-filter: blur(56px);
+}
+
+.dark {
+  --vp-c-brand-1: #a9aef0;
+  --vp-c-brand-2: #8f95e2;
+  --vp-c-brand-3: #6a70c9;
+  --vp-c-brand-soft: rgba(169, 174, 240, 0.16);
+  --vp-home-hero-name-background: linear-gradient(120deg, #a9aef0 10%, #d9dbfa);
+}
+
+/* Diagrams and screenshots from docs/images/ are wide: let them scale and give them a frame. */
+.vp-doc img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+
+.vp-doc img.framed,
+.vp-doc p > img[src$='.svg'] {
+  border: 1px solid var(--vp-c-divider);
+  background: #fff;
+}
+
+/* Mermaid diagrams: center them and keep wide ones inside the column. */
+.vp-doc .mermaid {
+  display: flex;
+  justify-content: center;
+  overflow-x: auto;
+  margin: 16px 0;
+}
+
+/* A diagram or image that had to shrink opens full size on click (theme/index.ts). */
+.vp-doc .can-enlarge {
+  cursor: zoom-in;
+}
+
+dialog.enlarged {
+  max-width: 96vw;
+  max-height: 94vh;
+  padding: 24px;
+  border: 1px solid var(--vp-c-divider);
+  border-radius: 12px;
+  background: var(--vp-c-bg);
+  overflow: auto;
+  cursor: zoom-out;
+}
+
+dialog.enlarged::backdrop {
+  background: rgb(0 0 0 / 0.6);
+}
+
+dialog.enlarged svg,
+dialog.enlarged img {
+  display: block;
+  max-width: none;
+  height: auto;
+}
+
+dialog.enlarged img {
+  background: #fff;
+  border-radius: 8px;
+}
+
+/* "Go deeper" links at the end of a section. */
+.vp-doc .deeper {
+  border-left: 3px solid var(--vp-c-brand-3);
+  padding: 4px 0 4px 14px;
+  margin: 18px 0;
+  color: var(--vp-c-text-2);
+}
+
+.vp-doc .deeper strong {
+  color: var(--vp-c-text-1);
+}
+
+/* Tables with many columns scroll sideways on narrow screens instead of squeezing. */
+.vp-doc table {
+  display: block;
+  overflow-x: auto;
+}

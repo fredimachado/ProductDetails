@@ -482,3 +482,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Documentation site and PDF books (docs/)
+docs/.vitepress/cache/
+docs/.vitepress/dist/
+docs/public/images/
+docs/book/dist/

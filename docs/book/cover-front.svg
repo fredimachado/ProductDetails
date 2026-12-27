@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1086 1448">
+  <!-- A price tag. The three lines are its string: they go into the hole and come out behind it. -->
+<defs><clipPath id="in"><path d="M0 0H470V1448H0z"/><circle cx="470" cy="930" r="57"/></clipPath></defs>
+<ellipse cx="560" cy="1366" rx="430" ry="48" fill="#064c4a"/>
+<path d="M480 904C600 880 660 720 800 720H1086" fill="none" stroke="#ef380a" stroke-width="26" stroke-linejoin="round"/>
+<path d="M480 930C620 910 690 770 820 770H1086" fill="none" stroke="#efa609" stroke-width="26" stroke-linejoin="round"/>
+<path d="M480 956C640 940 720 820 840 820H1086" fill="none" stroke="#064c4a" stroke-width="26" stroke-linejoin="round"/>
+<g transform="translate(470 930) rotate(-13)">
+<path d="M0-112a40 40 0 0 1 28 12L206 78a50 50 0 0 1 14 35V424a36 36 0 0 1-36 36H-184a36 36 0 0 1-36-36V113a50 50 0 0 1 14-35L-28-100A40 40 0 0 1 0-112z" fill="#fff8e8" stroke="#222019" stroke-width="12" stroke-linejoin="round"/>
+<circle r="62" fill="#ffedcc" stroke="#222019" stroke-width="12"/>
+<circle cx="-86" cy="196" r="52" fill="#efa609" stroke="#222019" stroke-width="30"/>
+<circle cx="92" cy="350" r="52" fill="#efa609" stroke="#222019" stroke-width="30"/>
+<path d="M112 158L-106 390" stroke="#ef380a" stroke-width="34" stroke-linecap="round"/>
+</g>
+<g clip-path="url(#in)">
+<path d="M0 770H180C330 770 330 905 440 905H560" fill="none" stroke="#ef380a" stroke-width="26" stroke-linejoin="round"/>
+<path d="M0 820H170C310 820 310 930 430 930H560" fill="none" stroke="#efa609" stroke-width="26" stroke-linejoin="round"/>
+<path d="M0 870H160C290 870 300 955 420 955H560" fill="none" stroke="#064c4a" stroke-width="26" stroke-linejoin="round"/>
+</g>
+<path d="M470 868a62 62 0 0 1 0 124" fill="none" stroke="#222019" stroke-width="12"/>
+<circle cx="110" cy="770" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="60" cy="870" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="940" cy="720" r="24" fill="#ffedcc" stroke="#222019" stroke-width="10"/>
+<circle cx="150" cy="820" r="14" fill="#222019"/>
+<circle cx="880" cy="770" r="14" fill="#222019"/>
+<circle cx="1010" cy="820" r="14" fill="#222019"/>
+<path transform="translate(120 1080) rotate(-18)" d="M0-52c40 0 62 10 62 34S22 62 0 62-62 6-62-18-40-52 0-52z" fill="#ef380a"/>
+<path transform="translate(120 1080) rotate(-18)" d="M-26-22c10-8 42-8 52 0" fill="none" stroke="#ffedcc" stroke-width="7" stroke-linecap="round"/>
+<path transform="translate(150 1270) rotate(24)" d="M0-52c40 0 62 10 62 34S22 62 0 62-62 6-62-18-40-52 0-52z" fill="#222019"/>
+<path transform="translate(150 1270) rotate(24)" d="M-26-22c10-8 42-8 52 0" fill="none" stroke="#ffedcc" stroke-width="7" stroke-linecap="round"/>
+<path transform="translate(880 960) rotate(16)" d="M0-52c40 0 62 10 62 34S22 62 0 62-62 6-62-18-40-52 0-52z" fill="#064c4a"/>
+<path transform="translate(880 960) rotate(16)" d="M-26-22c10-8 42-8 52 0" fill="none" stroke="#ffedcc" stroke-width="7" stroke-linecap="round"/>
+<path transform="translate(985 1110) rotate(-28)" d="M0-52c40 0 62 10 62 34S22 62 0 62-62 6-62-18-40-52 0-52z" fill="#ef380a"/>
+<path transform="translate(985 1110) rotate(-28)" d="M-26-22c10-8 42-8 52 0" fill="none" stroke="#ffedcc" stroke-width="7" stroke-linecap="round"/>
+<path transform="translate(850 1220) rotate(12)" d="M0-52c40 0 62 10 62 34S22 62 0 62-62 6-62-18-40-52 0-52z" fill="#222019"/>
+<path transform="translate(850 1220) rotate(12)" d="M-26-22c10-8 42-8 52 0" fill="none" stroke="#ffedcc" stroke-width="7" stroke-linecap="round"/>
+</svg>
