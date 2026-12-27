@@ -1,0 +1,186 @@
+# Mais de uma instância
+
+::: tip Em resumo
+Quando você inicia uma segunda cópia de um programa, espera que ela divida o trabalho. Neste projeto, hoje, só a
+Promotion API e a aplicação web fariam isso. Um segundo worker ou uma segunda Product API não consegue usar a fila do primeiro e
+fica sem fazer nada. Um segundo Promotion worker faz todo o trabalho em dobro. Esta página passa por cada programa, diz o
+que quebra e do que ele precisaria.
+:::
+
+## Um segundo ajudante na loja {#a-second-helper-in-the-shop}
+
+Quando a loja enche, Mia contrata um segundo ajudante. Dá certo se os dois dividem uma lista de tarefas e cada um pega a
+próxima. Não dá certo se a lista está no bolso do primeiro. E dá bem errado se cada um recebe a sua própria cópia da
+lista, porque aí todo adesivo é colado duas vezes.
+
+Uma cópia em execução de um programa se chama **instância** ou **réplica**. Há dois motivos para querer uma segunda. O
+primeiro é velocidade. O segundo, mais comum para uma loja deste tamanho, é que uma pode parar, por uma atualização ou uma
+queda, enquanto a outra segue.
+
+## O que uma segunda cópia faz hoje {#what-a-second-copy-does-today}
+
+| Programa | Uma segunda cópia hoje | Do que precisa |
+|---|---|---|
+| Product worker, Tagging worker | Fica sem fazer nada | Uma fila que várias cópias possam dividir |
+| Promotion worker | Publica as promoções duas vezes | Um jeito de reservar uma promoção |
+| Product API | Responde requisições, mas perde as mudanças dos workers | Um sinal que chegue a todos os navegadores |
+| Promotion API | Funciona | Nada novo |
+| Aplicação web | Funciona, são arquivos estáticos depois do build | Nada novo |
+
+O job de migração é diferente. Ele deve rodar uma vez para cada versão nova, e não uma vez para cada cópia.
+
+## Um segundo worker fica sem fazer nada {#a-second-worker-stays-idle}
+
+As filas são [exclusivas](/pt-BR/beyond/durable-messaging), o que significa que só a conexão que as criou pode usá-las. O
+RabbitMQ recusa o segundo worker com o erro `RESOURCE_LOCKED`. O programa captura o erro e segue em frente:
+
+```csharp
+foreach (var handler in _messageSubscriber.Handlers)
+{
+    try
+    {
+        await SubscribeAsync(handler.Key, handler.Value, cancellationToken);
+    }
+    catch (Exception ex)
+    {
+        _logger.LogError(ex, "There was an error while subscribing to RabbitMQ.");
+    }
+}
+```
+
+Fonte: [`RabbitMqConsumerService.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/Messaging/RabbitMqConsumerService.cs)
+
+O segundo worker registra dois erros no log, um para cada tipo de mensagem, e continua rodando sem ter o que fazer. Ele
+nunca pede de novo. Se o primeiro worker para uma hora depois, o segundo não assume.
+
+Com uma fila que não é exclusiva, as duas cópias leem da mesma, e o RabbitMQ dá cada mensagem a uma delas. São os
+[consumidores concorrentes](https://www.enterpriseintegrationpatterns.com/patterns/messaging/CompetingConsumers.html)
+(competing consumers). Eles trazem um risco: duas mensagens sobre o mesmo produto podem ser tratadas no mesmo momento, e
+[a segunda gravação apaga a primeira](/pt-BR/beyond/duplicates-and-conflicts#the-lost-update).
+
+O RabbitMQ tem uma opção para isso, o
+[single active consumer](https://www.rabbitmq.com/docs/consumers#single-active-consumer), um único consumidor ativo por
+vez. Todas as cópias conectam, uma recebe as mensagens, e outra assume quando ela sai:
+
+```csharp
+// Not in the repository: one more argument when the queue is declared.
+["x-single-active-consumer"] = true,
+```
+
+Para este projeto essa é a melhor escolha. O trabalho é minúsculo, então não se ganha nada dividindo. E uma cópia de
+reserva é o que mantém as ofertas andando durante uma atualização.
+
+::: details A opção vale para cada fila separadamente
+Cada worker tem duas filas, uma para os inícios e outra para os fins. O RabbitMQ escolhe o consumidor ativo de cada uma em
+separado, então uma cópia poderia cuidar dos inícios enquanto a outra cuida dos fins. Até um worker sozinho escuta as suas
+duas filas lado a lado hoje. Isso faz pouco mal enquanto as duas mensagens de uma oferta são publicadas com horas de
+distância. Para tratar tudo sobre um produto estritamente em ordem, um worker precisa de uma fila para os dois tipos, como
+sugere [Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging#what-gets-harder).
+:::
+
+## Um segundo Promotion worker faz tudo em dobro {#a-second-promotion-worker-does-everything-twice}
+
+As duas cópias acordam a cada poucos segundos e perguntam ao MongoDB quais promoções estão na hora. Digamos que as duas
+leiam a promoção das cordas antes que uma delas a tenha marcado. Então as duas marcam, as duas publicam, e o Tagging
+worker cola [duas etiquetas Save](/pt-BR/beyond/duplicates-and-conflicts). Nada impede a segunda, porque a marca não tem
+condição:
+
+```csharp
+await Db.Update<PromotionEntity>()
+    .MatchID(promotionId)
+    .Modify(p => p.PublishedDateUtc, DateTimeOffset.UtcNow)
+    .ExecuteAsync(cancellationToken);
+```
+
+Fonte: [`PromotionRepository.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/Data/Promotions/PromotionRepository.cs)
+
+A menor correção é fazer da marca uma **reserva** (claim). Acrescente "e ainda não está marcada" ao filtro, e publique só
+se a atualização mudou algo. O MongoDB deixa exatamente uma das duas ganhar. O exercício de
+[Acrescente um endpoint](/pt-BR/contributing/add-an-endpoint) escreve essa mudança por outro motivo, e ela ajuda aqui
+também.
+
+Uma reserva tem um preço. Se a vencedora cai antes de publicar, a perdedora não conserta. É a brecha descrita em
+[O outbox](/pt-BR/beyond/outbox), e a troca proposta lá desfaz a reserva. Aí as duas cópias podem publicar, e os handlers
+precisam aceitar uma repetição.
+
+::: details Ou deixe só uma cópia trabalhar: um lease
+Um **lease** é um registro que diz "a cópia A faz este trabalho até as 10h05". A cópia A o renova enquanto está viva. Se
+ela para, a cópia B assume quando o prazo passa. No MongoDB ele pode ser um documento só, mudado com o mesmo tipo de
+atualização com condição.
+
+Um lease poupa trabalho, mas não é uma garantia. Uma cópia pode ficar congelada por mais tempo que o seu lease, acordar e
+continuar antes de perceber. Os handlers ainda precisam aceitar uma repetição de vez em quando.
+:::
+
+## Uma segunda Product API perde mudanças {#a-second-product-api-misses-changes}
+
+A API responde requisições GraphQL e REST a partir do MongoDB, então qualquer cópia consegue. Os tokens também valem em
+todas, porque todas conferem a assinatura com a mesma chave. Três outras coisas vivem dentro de um processo só:
+
+**A conexão com cada navegador.** A vitrine mantém uma conexão [SignalR](/pt-BR/concepts/real-time) aberta com uma cópia.
+"Avise todo mundo" quer dizer todo mundo conectado àquela cópia. Quando Mia edita um produto, a requisição chega à cópia
+A, e os visitantes conectados à cópia B não veem nada.
+
+**A fila.** A cópia B também não consegue escutar, pelo mesmo motivo dos workers. Então os visitantes dela também perdem
+toda oferta que começa ou acaba. Eles veem os preços certos depois de recarregar a página.
+
+**O limite do login.** Ele conta cinco tentativas por minuto para cada endereço, na memória. Duas cópias permitem até
+dez.
+
+```mermaid
+flowchart TB
+  W["Product worker"] --> Q["Uma fila exclusiva"]
+  Q --> A["Product API, cópia A"]
+  Q -. "recusada" .-> B["Product API, cópia B"]
+  A --> V1["Leo vê a oferta na hora"]
+  B --> V2["Outro visitante a vê depois de recarregar"]
+```
+
+Há dois jeitos de chegar a todos os navegadores:
+
+1. **Um backplane.** As cópias passam sinais umas às outras por um serviço compartilhado, em geral o Redis. O ASP.NET Core
+   tem [`AddStackExchangeRedis`](https://learn.microsoft.com/aspnet/core/signalr/redis-backplane) para isso. Uma cópia
+   recebe a mensagem, e todas avisam os seus navegadores. É pouco código e um servidor a mais para cuidar. O NCafe faz
+   isso com as suas [duas cópias do Barista](https://fredimachado.github.io/NCafe/pt-BR/services/barista/replicas).
+2. **Uma fila para cada cópia.** Se cada cópia acrescenta algo único ao nome da sua fila, cada uma recebe a sua própria
+   cópia de toda mensagem. Aí a fila temporária e exclusiva é exatamente o certo. A API também teria de publicar
+   `ProductChangedMessage` depois das edições de Mia, em vez de avisar só os próprios navegadores.
+
+Os dois precisam de **sticky sessions**: o balanceador de carga (load balancer) precisa mandar todas as requisições de um
+navegador para a mesma cópia, porque a primeira requisição do SignalR e a conexão que vem depois dela andam juntas
+([Microsoft Learn](https://learn.microsoft.com/aspnet/core/signalr/scale)).
+
+Para o limite do login, o lugar de contar é na frente de todas as cópias, no gateway ou no balanceador de carga.
+
+## A Promotion API está pronta {#the-promotion-api-is-ready}
+
+Ela não guarda nada na memória entre requisições e não tem fila, então uma segunda cópia funciona hoje. Um ponto fraco
+fica um pouco mais provável: duas requisições que procuram uma sobreposição no mesmo momento podem ser aceitas as duas.
+Uma cópia só também tem esse problema, como explica [Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts).
+
+## MongoDB e RabbitMQ {#mongodb-and-rabbitmq}
+
+Duas cópias de cada programa ainda dependem de um MongoDB e de um RabbitMQ. Se o objetivo é continuar disponível, esses
+dois vêm antes. O MongoDB usa um [replica set](https://www.mongodb.com/docs/manual/replication/), e o RabbitMQ um
+[cluster](https://www.rabbitmq.com/docs/clustering) com quorum queues, cada um em geral com três servidores. Muitas
+equipes preferem alugar os dois como serviço.
+
+## O que este projeto acrescentaria primeiro {#what-this-project-would-add-first}
+
+1. **Registrar no log e parar quando uma inscrição na fila falha,** em vez de continuar rodando à toa. Aí algo pode
+   reiniciar o programa, e uma pessoa consegue ver que ele não está funcionando.
+2. **Uma marca com condição no Promotion worker.** É uma mudança pequena e torna uma segunda cópia inofensiva nos dias
+   normais.
+3. **Filas compartilhadas com single active consumer** para os dois workers, junto com
+   [filas duráveis](/pt-BR/beyond/durable-messaging).
+4. **Uma fila para cada cópia da Product API,** e sticky sessions. Isso não pede nenhum servidor novo.
+
+Até lá, a regra é simples: rode uma cópia de cada.
+
+<div class="deeper">
+
+**Para ir mais fundo:** [Faça o deploy](/pt-BR/beyond/deploying) mostra por que até uma cópia única vira duas por um
+momento durante uma atualização. [Trabalho com hora marcada](/pt-BR/concepts/scheduled-work) explica o loop do Promotion
+worker.
+
+</div>

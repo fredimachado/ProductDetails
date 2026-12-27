@@ -7,6 +7,17 @@ run it all locally. A React storefront shows the catalog, and an Admin area mana
 It is a learning project, not a production shop: one admin password, no carts or orders, and simple choices where a
 real system would need more (see [Limitations](#limitations)).
 
+**Read the documentation: [fredimachado.github.io/ProductDetails](https://fredimachado.github.io/ProductDetails/)**
+
+The site starts with the shop in plain words, then goes as deep as you want: one page per idea, one page per program,
+what happens when a part fails, and a full reference. It assumes no prior knowledge of GraphQL, messaging or
+MongoDB. It is also in Brazilian Portuguese:
+[fredimachado.github.io/ProductDetails/pt-BR](https://fredimachado.github.io/ProductDetails/pt-BR/).
+
+The same pages also come as a PDF book, to read offline or from start to end:
+[download the latest book in English](https://github.com/fredimachado/ProductDetails/releases/latest/download/ProductDetails-en.pdf),
+or [in Brazilian Portuguese](https://github.com/fredimachado/ProductDetails/releases/latest/download/ProductDetails-pt-BR.pdf).
+
 ## Screenshots
 
 The storefront and the Admin area after running the seed script (`scripts/Seed-MusicGear.ps1`):
@@ -45,7 +56,7 @@ The storefront and the Admin area after running the seed script (`scripts/Seed-M
    `ProductPromotionExpiredMessage`.
 3. Two workers receive each message on their own queues:
    - `ProductDetails.Worker` sets the sale price and keeps the regular price as the "was" price, or restores it.
-   - `Tagging.Worker` adds or removes the Save and Flash Deal (ending within 2 days) tags.
+   - `Tagging.Worker` turns the Save and Flash Deal (ending within 2 days) tags on or off.
 4. Each worker then publishes `ProductChangedMessage` on the `product` exchange. `ProductDetails.Api` forwards it to
    SignalR clients as `ProductsChanged`, and the storefront refetches its products.
 
@@ -74,15 +85,16 @@ independent consumers.
 ### Prerequisites
 
 - [.NET 11 SDK](https://dotnet.microsoft.com/download)
-- [Aspire CLI](https://aspire.dev/) (optional: `dotnet run` on the AppHost works too)
+- [Aspire CLI](https://aspire.dev/) (stores the admin password, starts and stops everything; `dotnet run` on the AppHost
+  also starts the shop)
 - Docker (Aspire runs MongoDB and RabbitMQ in containers)
-- Node.js 22 or later (for the web app; Aspire runs `npm` for you)
+- Node.js 22.12 or later (for the web app; Aspire runs `npm` for you)
 
 ### Run it
 
 ```bash
 # Optional: set an admin password so the Admin area works (see Security)
-dotnet user-secrets set Parameters:admin-password <admin password> --project src/ProductDetails.AppHost
+aspire secret set Parameters:admin-password <admin password>
 
 aspire start          # or: dotnet run --project src/ProductDetails.AppHost
 ```
@@ -154,8 +166,8 @@ information tags (New, Best Seller, Clearance) are assigned by an admin.
 ### DataLoaders and the N+1 problem
 
 GraphQL resolvers run per field, so a `products` query that asks for `tags` would query the tags collection once per
-product. `ProductDataLoader` and `ProductTagDataLoader` collect the keys requested in one query and load them in a
-single batch.
+product. `ProductTagDataLoader` collects the stockcodes requested in one query and loads their tags in a single
+batch. `ProductDataLoader` does the same for the `product(stockcode:)` query.
 
 ## Security
 
@@ -181,29 +193,29 @@ Both APIs read two environment variables:
 | `ADMIN_JWT_SIGNING_KEY` | Key that signs and validates admin tokens, at least 32 bytes. The APIs do not start without it. |
 
 The Aspire AppHost passes both. It generates the signing key on the first run and keeps it in its secret store, so
-tokens survive restarts. No password is committed: set one in the AppHost user secrets, then (re)start the AppHost:
+tokens survive restarts. No password is committed: set one in Aspire's secret store, then (re)start the AppHost:
 
 ```bash
-dotnet user-secrets set Parameters:admin-password <admin password> --project src/ProductDetails.AppHost
+aspire secret set Parameters:admin-password <admin password>
 ```
 
-Remove it (`dotnet user-secrets remove Parameters:admin-password --project src/ProductDetails.AppHost`) and restart
-to make the site read-only again.
+Remove it (`aspire secret delete Parameters:admin-password`) and restart to make the site read-only again. Aspire 17
+imports existing .NET user secrets once and then ignores them, so `dotnet user-secrets` no longer changes the password.
 
 ## Admin area
 
-Open `/admin` on the web app and log in with the password set in the AppHost user secrets
-(`Parameters:admin-password`).
+Open `/admin` on the web app and log in with the password you stored with
+`aspire secret set Parameters:admin-password`.
 
 - **Products** lists the catalog and lets you add products or edit their details and regular prices. It also assigns and removes the New, Best Seller and Clearance tags; Save and Flash Deal come from promotions.
 - **Promotions** creates promotions and shows which products are on sale based on their current prices. Use
   **Refresh** to see the sale price after the worker applies it. **Stop** on an on-sale row ends that promotion now;
-  the worker restores the regular price and removes its Save and Flash Deal tags on its next pass, so use **Refresh**
-  again to see the row go.
+  the workers restore the regular price and turn off its Save and Flash Deal tags after the next pass, so use
+  **Refresh** again to see the row go.
 
-Promotions start immediately. The worker applies new promotions on its next pass even if a future start time was
-specified through the API. The form only offers products at their regular price because a second promotion on a
-sale item could overwrite its regular price.
+Promotions created in the form start right away: `Promotion.Worker` announces them on its next pass. Through the API you
+can also set a start time in the future, and the promotion waits until then. The form only offers products at their
+regular price. The API refuses a promotion that overlaps another one for the same product.
 
 ## Live storefront updates
 
@@ -212,8 +224,8 @@ write (insert, update, tag assign, tag remove) and whenever the product or taggi
 
 The workers publish `ProductChangedMessage` on the RabbitMQ `product` exchange; the Api forwards it to the hub.
 
-The storefront refetches its product list on each event (at most once per 300 ms burst) and once after reconnecting, so
-visitors see changes without reloading. The Admin area does not subscribe.
+The storefront refetches its product list on each event (it waits until 300 ms pass without a new one) and once after
+reconnecting, so visitors see changes without reloading. The Admin area does not subscribe.
 
 ## Seeding sample data
 
@@ -236,8 +248,12 @@ restore them. Pass `-ApiUrl` / `-PromotionApiUrl` if the APIs run on different p
 
 These are deliberate simplifications for a learning project:
 
-- Run a single `ProductDetails.Api` instance. Its RabbitMQ queue is exclusive, so a second instance cannot subscribe
-  and its clients would miss worker changes.
+- Run a single instance of `ProductDetails.Api`, `ProductDetails.Worker`, `Tagging.Worker` and `Promotion.Worker`. The
+  queues are exclusive, so a second instance of the first three cannot subscribe: a second API would leave its clients
+  without worker changes, and a second worker would sit idle. A second `Promotion.Worker` could publish the same
+  promotion twice.
+- Queues live only as long as the program that reads them. A promotion that starts or ends while a worker is down never
+  reaches that worker ([what to do then](https://fredimachado.github.io/ProductDetails/operations/lost-messages)).
 - Price and tag changes are eventually consistent: they appear after the next promotion worker pass, not when the
   admin saves.
 - One shared admin password, no user accounts.
