@@ -9,9 +9,17 @@ conectam.
 
 ## A loja inteira numa página {#the-whole-shop-on-one-page}
 
-O diagrama mostra todos os programas e o caminho que uma promoção faz por eles. Siga os números.
+O diagrama mostra todos os programas e o caminho que uma promoção faz por eles. Os números são os passos:
 
-![Sete passos numerados: a página Admin chama a Promotion API, que salva a promoção no MongoDB; o Promotion worker encontra a promoção e a anuncia no RabbitMQ; o Product worker e o Tagging worker atualizam preços e etiquetas e anunciam que um produto mudou; a Product API avisa todas as vitrines abertas](/images/service-flow.svg)
+1. Um admin cria uma promoção na página Admin, ou aperta **Stop** para encerrar uma agora.
+2. A Promotion API salva a promoção no MongoDB. Nada mais acontece por enquanto.
+3. O Promotion worker encontra promoções que começaram ou terminaram e as anuncia no RabbitMQ.
+4. O Product worker e o Tagging worker recebem cada um a sua cópia. Um cuida dos preços, o outro das etiquetas.
+5. Os dois anunciam que um produto mudou.
+6. A Product API ouve isso.
+7. Ela avisa todas as vitrines abertas, e cada uma pede os produtos de novo.
+
+![A aplicação web, duas APIs, três workers, o job de migração, o MongoDB e o RabbitMQ, com os sete passos de uma promoção numerados nas setas entre eles](/images/service-flow.svg)
 
 Leia da esquerda para a direita:
 

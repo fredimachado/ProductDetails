@@ -126,8 +126,8 @@ npx playwright install chromium
 npm run book
 ```
 
-The books land in `docs/book/dist/`, which git ignores, with the version in their names: `ProductDetails-v1.0.0-en.pdf` and
-`ProductDetails-v1.0.0-pt-BR.pdf`. Each takes a minute or two. Three options help while you work on the layout:
+The books land in `docs/book/dist/`, which git ignores, with the version in their names: `ProductDetails-v1.1.0-en.pdf` and
+`ProductDetails-v1.1.0-pt-BR.pdf`. Each takes a minute or two. Three options help while you work on the layout:
 
 - `npm run book -- --lang pt-BR` builds one language.
 - `npm run book -- --sample` builds a short book with the first two chapters of each part, in a few seconds.
@@ -176,8 +176,8 @@ The books in a release are made for reading on a screen. To order a printed copy
 npm run book -- --print
 ```
 
-It writes `ProductDetails-v1.0.0-en-print.pdf` and `ProductDetails-v1.0.0-pt-BR-print.pdf` next to the other books, and a cover for
-each, `ProductDetails-v1.0.0-en-print-cover.pdf` and `ProductDetails-v1.0.0-pt-BR-print-cover.pdf`. A release and the Book workflow never
+It writes `ProductDetails-v1.1.0-en-print.pdf` and `ProductDetails-v1.1.0-pt-BR-print.pdf` next to the other books, and a cover for
+each, `ProductDetails-v1.1.0-en-print-cover.pdf` and `ProductDetails-v1.1.0-pt-BR-print-cover.pdf`. A release and the Book workflow never
 build them, so they change nothing in the books people download. The print edition has the same text, with these
 differences:
 
@@ -216,7 +216,7 @@ changes.
 1. Change `version` and `date` in `docs/book/edition.json`.
 2. Add a section for the version at the top of `docs/book/CHANGELOG.md`.
 3. Merge the change to `main`.
-4. Tag that commit `book-v` plus the version, such as `book-v1.1.0`, and push the tag.
+4. Tag that commit `book-v` plus the version, such as `book-v1.2.0`, and push the tag.
 
 The [Book workflow](https://github.com/fredimachado/ProductDetails/blob/main/.github/workflows/book.yml) then builds both
 books, checks that the tag matches `edition.json`, and publishes them as a GitHub release with the changelog section as

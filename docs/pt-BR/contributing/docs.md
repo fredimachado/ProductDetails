@@ -132,8 +132,8 @@ npx playwright install chromium
 npm run book
 ```
 
-Os livros ficam em `docs/book/dist/`, que o git ignora, com a versão no nome: `ProductDetails-v1.0.0-en.pdf` e
-`ProductDetails-v1.0.0-pt-BR.pdf`. Cada um leva um ou dois minutos. Três opções ajudam enquanto você mexe no layout:
+Os livros ficam em `docs/book/dist/`, que o git ignora, com a versão no nome: `ProductDetails-v1.1.0-en.pdf` e
+`ProductDetails-v1.1.0-pt-BR.pdf`. Cada um leva um ou dois minutos. Três opções ajudam enquanto você mexe no layout:
 
 - `npm run book -- --lang pt-BR` gera um idioma só.
 - `npm run book -- --sample` gera um livro curto, com os dois primeiros capítulos de cada parte, em poucos segundos.
@@ -183,8 +183,8 @@ como a [Lulu](https://www.lulu.com/), gere a edição de impressão:
 npm run book -- --print
 ```
 
-Ela grava `ProductDetails-v1.0.0-en-print.pdf` e `ProductDetails-v1.0.0-pt-BR-print.pdf` ao lado dos outros livros, e uma capa para
-cada um, `ProductDetails-v1.0.0-en-print-cover.pdf` e `ProductDetails-v1.0.0-pt-BR-print-cover.pdf`. Nem uma release nem o workflow Book
+Ela grava `ProductDetails-v1.1.0-en-print.pdf` e `ProductDetails-v1.1.0-pt-BR-print.pdf` ao lado dos outros livros, e uma capa para
+cada um, `ProductDetails-v1.1.0-en-print-cover.pdf` e `ProductDetails-v1.1.0-pt-BR-print-cover.pdf`. Nem uma release nem o workflow Book
 geram esses arquivos, então eles não mudam nada nos livros que as pessoas baixam. O texto da edição de impressão é o
 mesmo, com estas diferenças:
 
@@ -224,7 +224,7 @@ correções, o do meio quando páginas forem acrescentadas ou reescritas, e o pr
 1. Mude `version` e `date` no `docs/book/edition.json`.
 2. Acrescente uma seção para a versão no topo do `docs/book/CHANGELOG.md`.
 3. Faça o merge da mudança na `main`.
-4. Crie no commit a tag `book-v` mais a versão, como `book-v1.1.0`, e faça o push da tag.
+4. Crie no commit a tag `book-v` mais a versão, como `book-v1.2.0`, e faça o push da tag.
 
 O [workflow Book](https://github.com/fredimachado/ProductDetails/blob/main/.github/workflows/book.yml) então gera os dois
 livros, confere se a tag bate com o `edition.json` e publica os livros como uma release do GitHub, com a seção do
