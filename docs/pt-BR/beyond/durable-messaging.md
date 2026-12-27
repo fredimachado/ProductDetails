@@ -2,9 +2,9 @@
 
 ::: tip Em resumo
 Hoje uma mensagem neste projeto só vive enquanto o programa que a escuta está no ar. Se o Product worker está parado
-quando uma oferta começa, a mensagem se perde e ninguém a envia de novo. O RabbitMQ sabe guardar mensagens, avisar quem
-enviou que elas chegaram, oferecê-las outra vez depois de um erro e separar as que não têm jeito. Esta página mostra o
-que cada uma dessas coisas pede aqui, e os problemas novos que vêm junto.
+quando uma oferta começa, a mensagem se perde e ninguém a envia de novo. O RabbitMQ sabe guardar mensagens, oferecê-las
+outra vez depois de um erro e separar as que não têm jeito. Ele também sabe avisar quem enviou que elas chegaram, e este
+projeto já usa isso. Esta página mostra o que cada uma dessas coisas pede aqui, e os problemas novos que vêm junto.
 :::
 
 ## Um recado para quem está no almoço {#a-note-for-someone-at-lunch}
@@ -40,14 +40,15 @@ O resto vem dos padrões do [RabbitMQ.Client](https://www.rabbitmq.com/client-li
 
 Então uma mensagem pode se perder de vários jeitos:
 
-1. **O worker está parado.** A fila dele não existe. A exchange não tem onde pôr a cópia e a descarta. Quem publica passa
-   `mandatory: false`, então o RabbitMQ não comenta nada.
+1. **O worker está parado.** A fila dele não existe. A exchange não tem onde pôr a cópia e a descarta. Quem publica
+   passa `mandatory: false`, então o RabbitMQ não comenta nada.
 2. **A conexão cai.** O cliente reconecta sozinho depois de uns 5 segundos e cria a fila de novo, vazia. O que estava
    nela, ou chegou nesse intervalo, se perdeu.
 3. **O RabbitMQ reinicia.** As filas somem, e as mensagens também. Quem publica não as marca como persistentes.
-4. **O handler falha.** Uma exceção basta. O consumidor responde com `BasicNackAsync` e `requeue: false`. Nenhum lugar foi
-   definido para mensagens recusadas, então o RabbitMQ a apaga.
-5. **Quem publica nunca fica sabendo.** Ele envia e segue em frente, sem perguntar ao RabbitMQ se a mensagem chegou.
+4. **O handler falha.** Uma exceção basta. O consumidor responde com `BasicNackAsync` e `requeue: false`. Nenhum lugar
+   foi definido para mensagens recusadas, então o RabbitMQ a apaga. O caminho até o RabbitMQ não está nesta lista. Quem
+   publica espera um recibo, e o Promotion worker envia a mensagem de novo se ele não veio.
+   [Saber que ela chegou](#knowing-that-it-arrived) mostra como.
 
 Para uma demonstração, dá para conviver com isso. Tudo começa junto, e o
 [script de dados de exemplo](/pt-BR/run/seed-data) põe a loja em ordem de novo.
@@ -115,17 +116,21 @@ continua valendo se alguém trocar o tipo da fila.
 ## Saber que ela chegou {#knowing-that-it-arrived}
 
 Os [publisher confirms](https://www.rabbitmq.com/docs/confirms#publisher-confirms) são o recibo do RabbitMQ. Com eles
-ligados, `BasicPublishAsync` espera a resposta e lança uma `PublishException` quando o RabbitMQ recusa a mensagem:
+ligados, `BasicPublishAsync` espera a resposta e lança uma `PublishException` quando o RabbitMQ recusa a mensagem. O
+código que publica neste projeto os liga:
 
 ```csharp
-// Not in the repository.
-await using var channel = await _connection.CreateChannelAsync(new CreateChannelOptions(
-    publisherConfirmationsEnabled: true,
-    publisherConfirmationTrackingEnabled: true));
+await using var channel = await _connection.CreateChannelAsync(
+    new CreateChannelOptions(
+        publisherConfirmationsEnabled: true,
+        publisherConfirmationTrackingEnabled: true));
 ```
 
-Para uma mensagem persistente numa fila durável, o recibo vem depois que a mensagem está segura em disco. Numa quorum
-queue, ele vem depois que a maioria das cópias a tem.
+Fonte: [`RabbitMqPublisher.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/Messaging/RabbitMqPublisher.cs)
+
+O que o recibo promete depende da fila. Para uma mensagem persistente numa fila durável, ele vem depois que a mensagem
+está segura em disco. Numa quorum queue, ele vem depois que a maioria das cópias a tem. As filas de hoje não são nem uma
+coisa nem outra, então ele só diz que o RabbitMQ aceitou a mensagem.
 
 ::: details Um recibo não quer dizer que todo worker recebeu uma cópia
 Se nenhuma fila está ligada para a mensagem, o RabbitMQ a confirma mesmo assim. Com `mandatory: true` ele devolve a
@@ -136,8 +141,9 @@ Filas duráveis resolvem isso pelo outro lado: depois do primeiro início, as du
 não. Num broker novo em folha, inicie os workers antes que alguém publique.
 :::
 
-Um recibo só é útil se quem envia faz algo quando ele não vem. Hoje o Promotion worker marca uma promoção como publicada
-antes de enviar a mensagem. [O outbox](/pt-BR/beyond/outbox) inverte isso.
+Um recibo só é útil se quem envia faz algo quando ele não vem. O Promotion worker faz. Ele só marca uma promoção como
+publicada depois do recibo, então uma promoção sem recibo é publicada de novo na próxima passada.
+[O outbox](/pt-BR/beyond/outbox) explica essa ordem.
 
 ## Tentar de novo, depois separar {#try-again-then-set-aside}
 
@@ -193,11 +199,12 @@ Três detalhes passam despercebidos com facilidade:
 
 ## O que fica mais difícil {#what-gets-harder}
 
-Quando as mensagens sobrevivem, acontecem duas coisas que hoje não podem acontecer.
+Quando as mensagens sobrevivem, duas coisas pedem mais cuidado do que hoje.
 
-**Mensagens chegam duas vezes.** Se um worker salva o preço novo e cai antes de responder ao RabbitMQ, a mensagem é
-entregue de novo. Então todo handler precisa aceitar uma repetição.
-[Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts) passa por todos.
+**Mensagens chegam duas vezes, e atrasadas.** Hoje uma repetição só vem do Promotion worker, e nunca depois do fim da
+promoção. Com filas que ficam, o RabbitMQ também repete mensagens. Se um worker salva o preço novo e cai antes de
+responder, a mensagem é entregue de novo, talvez horas depois. Então todo handler precisa aceitar uma repetição a
+qualquer momento. [Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts) passa por todos.
 
 **Uma oferta pode acabar antes de começar.** Cada tipo de mensagem tem a sua própria fila. Digamos que o Product worker
 fique fora do ar das 9h às 11h, e que uma promoção vá das 9h30 às 10h30. Às 11h o worker encontra uma mensagem em cada
@@ -218,15 +225,16 @@ mantém as duas mensagens em ordem enquanto nenhuma precisar de nova tentativa.
 
 A ordem importa, porque cada passo torna o próximo seguro:
 
-1. **Handlers que aceitam uma mensagem repetida ou atrasada.** Conferir `EndDate` e não fazer nada se a promoção já foi
-   aplicada.
+1. **Handlers que aceitam uma mensagem atrasada.** Conferir `EndDate` nos dois handlers de início, e fazer o Product
+   worker não fazer nada se a promoção já foi aplicada.
 2. **Quorum queues duráveis para os dois workers,** e mensagens persistentes. A Product API fica com a fila temporária.
 3. **Uma exchange de dead letters com uma fila por worker,** e a escolha entre tentar de novo e separar.
-4. **Publisher confirms,** junto com a mudança descrita em [O outbox](/pt-BR/beyond/outbox).
+
+Os recibos para quem envia já estão no lugar, e a ordem que faz uso deles também.
 
 <div class="deeper">
 
-**Para ir mais fundo:** [O outbox](/pt-BR/beyond/outbox) fecha a brecha que existe antes de a mensagem chegar ao RabbitMQ.
+**Para ir mais fundo:** [O outbox](/pt-BR/beyond/outbox) trata do caminho antes de a mensagem chegar ao RabbitMQ.
 Para ver a maior parte disto funcionando, leia como o NCafe usa
 [quorum queues](https://fredimachado.github.io/NCafe/pt-BR/concepts/messaging#quorum-queues) e
 [filas de dead letters](https://fredimachado.github.io/NCafe/pt-BR/concepts/messaging#dead-letter-queues).

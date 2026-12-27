@@ -70,6 +70,12 @@ if (request.PromotionalPrice >= request.Price)
 var productTag = await _tagRepository.GetByStockcodeAsync(request.Stockcode, cancellationToken)
     ?? new ProductTag(request.Stockcode, []);
 
+// The scheduler can publish the same promotion twice.
+if (productTag.Tags.Any(tag => tag.PromotionId == request.PromotionId))
+{
+    return;
+}
+
 productTag.AddSaveTag(request.PromotionId, request.Price, request.PromotionalPrice);
 
 if (request.EndDate.Subtract(DateTimeOffset.UtcNow).Days <= FlashDealDurationInDays)
@@ -85,9 +91,11 @@ Fonte: [`AddPromotionTagsCommand.cs`](https://github.com/fredimachado/ProductDet
 1. **Confere os preços.** Uma "oferta" que não é mais barata é recusada. O Product worker recusa a mesma promoção com a
    verificação dele, então nem o preço nem as etiquetas mudam.
 2. **Carrega as etiquetas** ou começa uma lista vazia.
-3. **Acrescenta a economia**: preço normal menos preço de oferta, os dois vindos da mensagem. O worker nem lê o produto.
-4. **Acrescenta Flash Deal** se a oferta é curta.
-5. **Grava.**
+3. **Para aqui se as etiquetas já estão lá.** O Promotion worker pode publicar a mesma promoção de novo quando não
+   conseguiu anotar que já a tinha publicado. A segunda mensagem não pode acrescentar um segundo adesivo.
+4. **Acrescenta a economia**: preço normal menos preço de oferta, os dois vindos da mensagem. O worker nem lê o produto.
+5. **Acrescenta Flash Deal** se a oferta é curta.
+6. **Grava.**
 
 ### O que conta como oferta relâmpago {#what-counts-as-a-flash-deal}
 
@@ -153,17 +161,17 @@ gravaria cada mudança separadamente.
 [Acrescente uma mensagem e um consumidor](/pt-BR/contributing/add-a-message) constrói um pequeno, para os preços.
 
 ::: details Mais fundo: quando um produto ganha dois selos Save
-O worker acrescenta uma etiqueta sem olhar se já há uma. Normalmente isso é seguro, porque só chega uma oferta por vez.
-Três casos quebram essa regra:
+O worker procura etiquetas da **mesma** promoção antes de acrescentar alguma. Ele não procura uma etiqueta **Save** de
+outra. Normalmente isso basta, porque só chega uma oferta por vez. Dois casos quebram essa regra:
 
-- A mesma mensagem de início chega duas vezes, por exemplo porque alguém a publicou de novo à mão.
-- Duas promoções sobrepostas passaram no mesmo instante pela verificação da [Promotion API](/pt-BR/services/promotion-api).
+- Duas promoções sobrepostas passaram no mesmo instante pela verificação da
+  [Promotion API](/pt-BR/services/promotion-api).
 - A mensagem de fim de uma oferta nunca chegou a este worker. A etiqueta **Save** antiga ainda está ligada quando a
   próxima oferta começa.
 
 A lista fica com duas etiquetas **Save** ligadas, e a vitrine mostra os dois selos. A API calcula o valor a partir dos
-preços atuais, então os dois mostram até o mesmo número. No caso da mensagem repetida, o fim da oferta desliga as duas,
-porque ambas levam o número dela. Uma etiqueta que sobrou de uma oferta anterior continua ligada.
+preços atuais, então os dois mostram até o mesmo número. Quando a oferta atual termina, só a etiqueta com o número dela
+é desligada. A outra continua ligada.
 :::
 
 ::: details Mais fundo: ele não confere se o produto existe

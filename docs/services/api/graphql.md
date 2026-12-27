@@ -159,7 +159,7 @@ does the wording:
 public static string For(TagCategory category, decimal? value) => category switch
 {
     TagCategory.New => "New",
-    TagCategory.Save => $"Save {value:C}",
+    TagCategory.Save => string.Create(CultureInfo.InvariantCulture, $"Save ${value:N2}"),
     TagCategory.BestSeller => "Best Seller",
     TagCategory.FlashDeal => "Flash Deal",
     TagCategory.Clearance => "Clearance",
@@ -167,10 +167,13 @@ public static string For(TagCategory category, decimal? value) => category switc
 };
 ```
 
-`{value:C}` means "write this number as money", and .NET uses the regional settings of the machine it runs on. On a
-computer set to US English the badge says `Save $1.60`. On one set to Brazilian Portuguese it says `R$`. The prices next
-to it are written by the web app, always with a dollar sign. A real shop would store a currency and format both from
-it.
+`N2` means "write this number with two decimals and a comma between the thousands", as in `Save $1,234.50`. How a number
+looks depends on the **culture**, .NET's name for the language and region settings of the machine. With the culture of
+Brazil the same amount would be `1.234,50`. `CultureInfo.InvariantCulture` is a neutral culture that is the same
+everywhere, so the badge looks the same on every server.
+
+The dollar sign is plain text in the code. The web app writes its prices with the same sign, so the two match. A real
+shop would store a currency and format both from it.
 
 ### The saving is computed when you ask
 

@@ -48,7 +48,7 @@ O Promotion worker olha a cada poucos segundos, então dois minutos é bastante 
 promoção que espera porque o produto ainda está em oferta por causa de uma anterior.
 
 Depois, as promoções que contam como publicadas mas cujo produto não sabe nada delas. Isso é uma mensagem de início
-perdida, ou uma oferta que o Product worker recusou, por exemplo porque o preço dela não era menor que o normal:
+perdida, ou uma oferta que o Product worker recusou, por exemplo porque o preço normal foi baixado nesse meio-tempo:
 
 ```js
 db.Promotions.aggregate([
@@ -90,9 +90,10 @@ O RabbitMQ sabe, e é o único que sabe. Enquanto tudo roda, há cinco filas com
 | `productdetails-api/` | 1 |
 
 Como as filas somem junto com o programa, o sinal de alarme hoje é uma fila que **falta**, e não uma fila comprida. Um
-worker que está rodando mas teve a fila recusada parece bem visto de fora, e só é descoberto assim. Depois da mudança para
-[filas duráveis](/pt-BR/beyond/durable-messaging) é o contrário. A fila sempre existe, e você procura filas sem consumidor,
-mensagens à espera e qualquer coisa numa fila de dead letters.
+worker que não consegue criar as suas filas para ao iniciar, então esse você nota de qualquer jeito. Um worker que
+perdeu a conexão e continua tentando recuperá-la parece bem visto de fora, e só é descoberto assim. Depois da mudança
+para [filas duráveis](/pt-BR/beyond/durable-messaging) é o contrário. A fila sempre existe, e você procura filas sem
+consumidor, mensagens à espera e qualquer coisa numa fila de dead letters.
 
 O [plugin do Prometheus](https://www.rabbitmq.com/docs/prometheus) do RabbitMQ oferece esses números para coleta. O caminho
 `/metrics/detailed` os dá para cada fila, desde que você diga no endereço quais grupos de números quer.
@@ -113,15 +114,15 @@ O log não registra o endereço de quem chamou. Para isso você precisa do log d
 
 | Mensagem no log | O que significa |
 |---|---|
-| `There was an error while subscribing to RabbitMQ.` | Este programa não vai receber uma das suas mensagens até ser reiniciado |
+| `Promotion pass failed. The next one starts in 10s.` | Uma olhada no calendário falhou. Uma só é inofensiva. Uma atrás da outra significa que nenhuma oferta começa nem acaba |
 | `Error while handling message.` | Uma mensagem foi jogada fora, e uma oferta ou um adesivo agora está errado |
 
-As duas são registradas como erros, com a exceção. A segunda não diz qual é o produto. A linha "Received ... Message" logo
-antes dela diz.
+As duas são registradas como erros, com a exceção. A primeira vem do Promotion worker. A segunda não diz qual é o
+produto. A linha "Received ... Message" logo antes dela diz.
 
-Vigie os reinícios também. O Promotion worker termina quando uma passada falha, por exemplo porque o RabbitMQ está fora do
-ar. Se a plataforma o inicia de novo, um reinício isolado é inofensivo. Um por minuto significa que nenhuma oferta começa
-nem acaba.
+Vigie os reinícios também. A Product API, o Product worker e o Tagging worker param ao iniciar se o RabbitMQ lhes recusa
+uma fila. Se a plataforma inicia um deles de novo e de novo, procure `RESOURCE_LOCKED` no log. Significa que outra cópia
+ainda está com a fila.
 
 ## O que merece um alerta {#what-deserves-an-alert}
 
@@ -131,7 +132,7 @@ olha de manhã.
 | Alerta | Quando | Primeiro passo |
 |---|---|---|
 | Uma oferta não acabou | Algum resultado por 5 minutos | Conserte como mostra [Mensagens perdidas](/pt-BR/operations/lost-messages) |
-| Uma oferta não começou | Algum resultado por 5 minutos | O Promotion worker está rodando? |
+| Uma oferta não começou | Algum resultado por 5 minutos | O Promotion worker está rodando, e as passadas dele dão certo? |
 | Falta a fila de um worker | Por 2 minutos | Reinicie esse worker |
 | Muitos logins com erro | Mais de 100 em 10 minutos | Olhe o log do proxy, bloqueie o endereço |
 
@@ -160,10 +161,10 @@ as consultas continuam sendo o melhor alarme. A medição ajuda na pergunta que 
 
 ## O que este projeto acrescentaria primeiro {#what-this-project-would-add-first}
 
-1. **As duas verificações das ofertas,** num job pequeno que roda a cada minuto e registra um erro para cada resultado. Não
-   pede nenhum servidor novo e acha a maioria das falhas.
-2. **Um health check para os workers** que falha quando uma inscrição na fila falhou, para a plataforma reiniciar um worker
-   parado à toa.
+1. **As duas verificações das ofertas,** num job pequeno que roda a cada minuto e registra um erro para cada resultado.
+   Não pede nenhum servidor novo e acha a maioria das falhas.
+2. **Um health check para os workers** que falha quando um worker está sem conexão com o RabbitMQ ou quando várias
+   passadas seguidas falharam.
 3. **Um lugar para onde enviar logs e medições,** com os quatro alertas acima.
 
 <div class="deeper">

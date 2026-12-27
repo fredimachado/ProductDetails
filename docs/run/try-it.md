@@ -26,10 +26,9 @@ Under the heading **Music gear** you see twelve products.
 
 That is the whole storefront. The tiles are not links.
 
-::: details The badge shows another currency
-The badge's text is written by the Product API, which formats the amount with the regional settings of the machine it
-runs on. The prices are formatted by the web page, always with a dollar sign. On a machine set to Brazilian Portuguese,
-for example, the badge says "R$" next to a price in "$". The numbers are the same.
+::: details Who writes the text on the badge
+The badge's text comes from the Product API, and the prices are formatted by the web page. Both always use a dollar sign
+and a point before the cents, whatever language your computer is set to. So the badge and the price next to it match.
 :::
 
 ## 2. Log in to the Admin area

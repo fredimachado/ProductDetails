@@ -32,9 +32,15 @@ running program passes in the classes for MongoDB and RabbitMQ. A test passes in
 internal sealed class FakeBusPublisher : IBusPublisher
 {
     public List<IBusMessage> Published { get; } = [];
+    public bool IsDown { get; set; }
 
     public Task Publish<T>(T message) where T : class, IBusMessage
     {
+        if (IsDown)
+        {
+            throw new InvalidOperationException("The broker is down.");
+        }
+
         Published.Add(message);
         return Task.CompletedTask;
     }
@@ -43,8 +49,10 @@ internal sealed class FakeBusPublisher : IBusPublisher
 
 [Source](https://github.com/fredimachado/ProductDetails/blob/main/tests/ProductDetails.Domain.Tests/Promotions/Fakes.cs)
 
-It "sends" a message by putting it in a list, and the test looks into the list afterwards. The fake repositories do the
-same with promotions and products.
+It "sends" a message by putting it in a list, and the test looks into the list afterwards. It can also play a RabbitMQ
+that does not answer. One test sets `IsDown`, runs a pass that fails, switches it off again and checks that the next
+pass sends the message. With the real broker you would have to stop a container for that. The fake repositories do the
+same job for promotions and products.
 
 No library for test doubles is involved. Hand-written fakes take some lines, and one fake serves many tests. They also
 let a test ask about the result, "was a message sent?", rather than about the way there, "was this method called with
@@ -139,9 +147,10 @@ There are two test projects, one for the rules in the domain and one for the Pro
 
 | Covered | Not covered |
 |---|---|
-| Rules of a product, and of revising it during a sale | The commands that apply and end a sale or its tags |
+| Rules of a product, and of revising it during a sale | The commands that apply and end a sale's price |
 | Creating and stopping a promotion | The endpoints of the Promotion API |
-| When promotions are announced | The worker's loop, and sending over RabbitMQ |
+| When promotions are announced, also after a failed pass | The worker's loop, and sending over RabbitMQ |
+| That a promotion's tags are added only once | The Flash Deal rule, and ending a promotion's tags |
 | Login, token, admin policy, rate limit | GraphQL queries and DataLoaders |
 | Admin endpoints for products and tags | All MongoDB queries and indexes |
 | The text of tags, and the signal to browsers | The web app |

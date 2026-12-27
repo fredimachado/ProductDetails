@@ -184,8 +184,8 @@ Enquanto o produto tem um `wasPrice`, a API ignora o valor salvo e calcula `wasP
 admin aumenta o preço normal durante uma oferta, o adesivo fica certo na hora. Se a etiqueta chega antes de o preço ter
 mudado, `wasPrice` ainda é `null` e o valor salvo é usado.
 
-O símbolo da moeda e o separador decimal em `text` seguem as configurações de idioma da máquina em que a API roda.
-`Save $1.60` é o que uma máquina em inglês dos Estados Unidos devolve.
+`text` sempre tem um cifrão de dólar, uma vírgula entre os milhares e um ponto antes dos centavos, como em
+`Save $1,234.50`. As configurações de idioma da máquina em que a API roda não mudam isso.
 :::
 
 ## Enviar uma consulta {#sending-a-query}

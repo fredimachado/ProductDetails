@@ -143,8 +143,8 @@ insert. The database decides in one step, so exactly one of them wins.
 
 `Promotions` has no such guard. The code looks for an overlapping promotion and then inserts, in two steps. Two requests
 at the same moment can both pass, and one product then has two promotions for the same time. The price is safe, because
-the Product worker refuses to put a second sale on top of the first. The Tagging worker has no such check, so a second
-Save tag may appear.
+the Product worker refuses to put a second sale on top of the first. The Tagging worker only looks for tags of the same
+promotion, so a second Save tag may appear.
 
 `Promotions` has no index on `Stockcode` at all. The third migration created a unique one, and the fourth
 [removed it](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.DbMigration/Migrations/_004_delete_promotions_stockcode_index.cs).
@@ -152,10 +152,11 @@ It had allowed each product one promotion ever, and the shop wants to have anoth
 pass of the [Promotion worker](/services/promotion-worker) reads through the whole collection, twice. With a few dozen
 promotions that is nothing. After years of daily sales it would be time for an index on what the worker asks for.
 
-::: details The indexes come from a job that nobody waits for
+::: details The indexes come from a job that runs first
 The [migration job](/services/db-migration) creates the collections and indexes, notes which steps it has done, and
-exits. The other programs wait for MongoDB, and they do not wait for the job. On the first start with an empty database
-there is a short moment when a product could be stored before the unique index exists.
+exits. The AppHost starts the other .NET programs only after the job has finished without an error. So on the first
+start with an empty database, no product can be stored before the unique index exists. The programs themselves do not
+check this. Where they run without the AppHost, somebody has to run the job first.
 :::
 
 ## One card at a time

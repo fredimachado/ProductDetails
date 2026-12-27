@@ -66,8 +66,8 @@ The web app has no tests. If you change it, open it: [Try it out](/run/try-it) i
 
 | Test project | What it checks |
 |---|---|
-| `ProductDetails.Domain.Tests` | The shop's rules: prices, starting and stopping promotions, the scheduler, tags set by hand |
-| `ProductDetails.Api.Tests` | Parts of the Product API: login, tokens, the admin policy, tag requests, the "products changed" signal, the text on a tag |
+| `ProductDetails.Domain.Tests` | The shop's rules: prices, starting and stopping promotions, the scheduler with RabbitMQ up and down, tags |
+| `ProductDetails.Api.Tests` | Parts of the Product API: login, tokens, the admin policy, tag requests, the image rule, the "products changed" signal, the text on a tag |
 
 The domain tests use fakes: a clock that the test sets, and repositories that keep their data in a list. So "what happens
 when the sale ends?" needs no waiting and no database. The API tests start a small web server in memory, with the real
@@ -80,8 +80,9 @@ A green run says nothing about the following. If you change one of them, run the
 
 - **The Promotion API's endpoints and validators.** The commands behind them are tested, but no test sends a request.
 - **The overlap rule.** The tests for creating a promotion don't include two that overlap.
-- **The handlers behind the messages:** the two that change a price and the two that add and remove sale tags. The price
-  rules inside `Product` are tested, the handlers around them are not. The rule for a flash deal has no test at all.
+- **Most handlers behind the messages:** the two that change a price and the one that turns sale tags off. The one that
+  adds them has a test for a message that comes twice, and none for a flash deal. The price rules inside `Product` are
+  tested, the handlers around them are not.
 - **MongoDB.** Every repository, query and migration.
 - **RabbitMQ.** The publisher, the consumer, and which program listens to what.
 - **Each `Program.cs`.** A missing registration shows up only when the program starts.
@@ -95,7 +96,7 @@ and a new requirement, since everyone who runs the tests would need Docker. NCaf
 and describes its
 [kinds of tests](https://fredimachado.github.io/NCafe/contributing/checks#the-kinds-of-tests).
 
-A first step without Docker is cheaper: tests for the four message handlers, with the fakes that exist. The exercise in
+A first step without Docker is cheaper: more tests for the message handlers, with the fakes that exist. The exercise in
 [Add a message and a consumer](/contributing/add-a-message) begins with two of them.
 :::
 

@@ -22,44 +22,46 @@ This is what each handler does today if its message arrives a second time:
 | Message | Handler | The second time |
 |---|---|---|
 | Start | Product worker | Throws `ProductAlreadyOnSaleException`. The price is right. |
-| Start | Tagging worker | Adds a second **Save** tag, and a second **Flash Deal** tag if there was one. |
+| Start | Tagging worker | Sees tags of this promotion and returns. Nothing changes. |
 | Expired | Product worker | Throws `InvalidWasPriceException`. The price is right. |
 | Expired | Tagging worker | Finds nothing to disable and saves the same tags. |
 
-The second row is the visible one. `AddSaveTag` always adds, without looking at what is there:
+No row ends with a wrong price or a double sticker. The Product worker gets there with an error, because
+`SetPromotionalPrice` refuses a product that is already on sale. The Tagging worker looks first:
 
 ```csharp
-internal void AddSaveTag(string promotionId, decimal price, decimal promotionalPrice)
+// The scheduler can publish the same promotion twice.
+if (productTag.Tags.Any(tag => tag.PromotionId == request.PromotionId))
 {
-    var saveAmount = price - promotionalPrice;
-
-    Tags = [.. Tags, new Tag(TagKind.Promotion, TagCategory.Save, promotionId, saveAmount)];
+    return;
 }
 ```
 
-Source: [`ProductTag.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Domain/Tags/ProductTag.cs)
+Source: [`AddPromotionTagsCommand.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Domain/Tags/Commands/AddPromotionTagsCommand.cs)
 
-The storefront shows up to two **Save** tags under a price, so a visitor would see "Save $3.00" twice. Both disappear when the
-sale ends, because the tags are switched off by promotion ID.
+It needs that look, because adding a tag never fails. The storefront shows up to two **Save** tags under a price, so
+without the check a visitor would see "Save $3.00" twice.
 
 Late is worse than twice. A copy of the start message that arrives **after** the sale has ended finds a product at its
-regular price. It starts the sale again, and nothing will end it.
+regular price, and no tags of that promotion that are still switched on. Both workers start the sale again, and nothing
+will end it.
 
-### Why it hardly happens today
+### Where a repeat comes from
 
 RabbitMQ delivers a message again when a consumer leaves without answering. Here the queue is deleted in that same
-moment, so there is no second delivery. And the Promotion worker marks a promotion before it publishes, so it never
-publishes one twice.
+moment, so there is no second delivery. The repeats come from the sender. The Promotion worker publishes a promotion and
+then marks it. If the mark fails, the next pass publishes the same promotion again. And
+[a second Promotion worker](/beyond/scaling) would send a copy of everything.
 
-In other words, the project avoids duplicates by accepting lost messages. The fixes in
-[Messages that survive](/beyond/durable-messaging) and [The outbox](/beyond/outbox) turn that around, and
-[a second Promotion worker](/beyond/scaling) does it by accident. This page's changes have to come first.
+These copies do no harm, because the scheduler never announces a start after the promotion's end. Late copies come with
+queues that keep their messages while a worker is away, as in [Messages that survive](/beyond/durable-messaging). The
+check for a sale that is already over has to come before that change.
 
 ### Handlers that accept a repeat
 
 A handler is **idempotent** when running it twice leaves the same result as running it once
 ([Wikipedia](https://en.wikipedia.org/wiki/Idempotence)). The simplest way is to look at the stored state before changing
-it. For the price:
+it, as the Tagging worker does. For the price, the same look plus one for late copies would be:
 
 ```csharp
 // Not in the repository.
@@ -76,8 +78,9 @@ if (request.EndDate <= timeProvider.GetUtcNow())
 product.SetPromotionalPrice(request.PromotionalPrice, request.PromotionId);
 ```
 
-`EndDate` is in the message already. The command would have to carry it, and the handler would need the clock. The
-Tagging worker can make the same two checks, with `Tags.Any(t => t.PromotionId == request.PromotionId)`.
+With the first check, a repeat no longer leaves an error in the log. For the second one, `EndDate` is in the message
+already. The command would have to carry it, and the handler would need the clock. The Tagging worker needs the second
+check too. Its command has the date already.
 
 ::: details The case these two checks miss
 Mia stops a sale early, on Tuesday instead of Sunday. The end moves in the database, but the start message still says
@@ -200,8 +203,8 @@ document per product.
 
 ## What this project would add first
 
-1. **The "already applied" and "already over" checks** in the two start handlers. They are a few lines each, easy to
-   test with the existing fakes, and the other pages in this part depend on them.
+1. **The "already over" check** in the two start handlers, and the "already applied" check in the Product worker. They
+   are a few lines each and easy to test with the existing fakes. Queues that keep their messages depend on them.
 2. **A `Version` on `Products`,** with a retry in the Product worker.
 3. **The same on `ProductTags`.**
 

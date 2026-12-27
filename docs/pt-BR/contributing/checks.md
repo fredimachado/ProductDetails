@@ -65,8 +65,8 @@ A aplicação web não tem testes. Se você mudá-la, abra-a: [Experimente](/pt-
 
 | Projeto de teste | O que confere |
 |---|---|
-| `ProductDetails.Domain.Tests` | As regras da loja: preços, começar e encerrar promoções, o scheduler, etiquetas postas à mão |
-| `ProductDetails.Api.Tests` | Partes da Product API: login, tokens, a política de admin, requisições de etiquetas, o sinal "os produtos mudaram", o texto de uma etiqueta |
+| `ProductDetails.Domain.Tests` | As regras da loja: preços, começar e encerrar promoções, o scheduler com o RabbitMQ no ar e fora do ar, etiquetas |
+| `ProductDetails.Api.Tests` | Partes da Product API: login, tokens, a política de admin, requisições de etiquetas, a regra da imagem, o sinal "os produtos mudaram", o texto de uma etiqueta |
 
 Os testes do domínio usam fakes: um relógio que o teste acerta, e repositórios que guardam os dados numa lista. Então "o que
 acontece quando a oferta acaba?" não precisa de espera nem de banco de dados. Os testes da API iniciam um pequeno servidor
@@ -81,9 +81,9 @@ Uma rodada verde não diz nada sobre os itens abaixo. Se você mudar um deles, r
 - **Os endpoints e validadores da Promotion API.** Os comandos por trás deles são testados, mas nenhum teste envia uma
   requisição.
 - **A regra da sobreposição.** Os testes de criar uma promoção não incluem duas que se sobrepõem.
-- **Os handlers por trás das mensagens:** os dois que mudam um preço e os dois que põem e tiram as etiquetas de oferta. As
-  regras de preço dentro de `Product` são testadas, os handlers em volta delas não. A regra de uma Flash Deal não tem teste
-  nenhum.
+- **A maioria dos handlers por trás das mensagens:** os dois que mudam um preço e o que desliga as etiquetas de oferta.
+  O que põe as etiquetas tem um teste para uma mensagem que chega duas vezes, e nenhum para uma Flash Deal. As regras de
+  preço dentro de `Product` são testadas, os handlers em volta delas não.
 - **MongoDB.** Todo repositório, consulta e migração.
 - **RabbitMQ.** Quem publica, quem consome, e qual programa escuta o quê.
 - **Cada `Program.cs`.** Um registro que falta só aparece quando o programa inicia.
@@ -97,7 +97,7 @@ dura. O preço é a velocidade e um requisito novo, já que todos que rodam os t
 preço num dos seus projetos de teste e descreve os seus
 [tipos de teste](https://fredimachado.github.io/NCafe/pt-BR/contributing/checks#the-kinds-of-tests).
 
-Um primeiro passo sem Docker sai mais barato: testes para os quatro handlers de mensagem, com os fakes que existem. O
+Um primeiro passo sem Docker sai mais barato: mais testes para os handlers de mensagem, com os fakes que existem. O
 exercício de [Acrescente uma mensagem e um consumidor](/pt-BR/contributing/add-a-message) começa com dois deles.
 :::
 

@@ -189,9 +189,9 @@ throw new AdminApiError(
 [Código](https://github.com/fredimachado/ProductDetails/blob/main/src/productdetails-web/src/admin/adminApi.js)
 
 Existe um padrão para isso, o [problem details](https://www.rfc-editor.org/rfc/rfc9457), com nomes de campos fixos como
-`title`, `status` e `detail`. O 503 do endpoint de login o segue. O tratador de exceções tem a intenção. Ele define o tipo
-de conteúdo `application/problem+json`, mas a linha seguinte escreve o corpo com `WriteAsJsonAsync`, que troca o tipo de
-conteúdo de volta para `application/json`, e os nomes dos campos são próprios.
+`title`, `status` e `detail`. O 503 do endpoint de login o segue. O tratador de exceções vai até a metade do caminho.
+Ele envia o tipo de conteúdo do padrão, `application/problem+json`, então um programa sabe pelo cabeçalho que o corpo
+descreve um erro. Os nomes dos campos lá dentro, como `reason`, são próprios.
 
 **Recusas viram erros no log.** O tratador escreve toda exceção no log no nível Error, com o stack trace, inclusive
 "Product MG-001 already exists". Um engano de digitação de um admin fica parecendo um defeito do sistema, o que importa

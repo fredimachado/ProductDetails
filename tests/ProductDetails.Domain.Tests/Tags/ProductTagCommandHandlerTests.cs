@@ -71,6 +71,20 @@ public class ProductTagCommandHandlerTests
     }
 
     [Fact]
+    public async Task AddPromotionTags_SamePromotionTwice_KeepsOneSaveTag()
+    {
+        var handler = new AddPromotionTagsCommandHandler(_tags);
+        var command = new AddPromotionTagsCommand("promo-1", Stockcode, 100m, 80m, DateTimeOffset.UtcNow.AddDays(30));
+
+        await handler.Handle(command, CancellationToken.None);
+        await handler.Handle(command, CancellationToken.None);
+
+        var productTag = await _tags.GetByStockcodeAsync(Stockcode, CancellationToken.None);
+        Assert.NotNull(productTag);
+        productTag.Tags.Should().ContainSingle().Which.Value.Should().Be(20m);
+    }
+
+    [Fact]
     public async Task Remove_DisablesOnlyThatCategory()
     {
         _tags.Add(new ProductTag(Stockcode,

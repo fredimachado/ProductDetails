@@ -75,9 +75,10 @@ flowchart TB
   L --> H["useProductsChanged: listens for changes"]
 ```
 
-The picture comes from the web app's own files. The product stores only a short name such as `cable`, and the tile builds
-`images/products/cable-sm.png` from it. If no such file exists, the browser shows its broken-image icon and the product's
-name. The API does not check the image name, so this can really happen when a product is added through the API.
+The picture comes from the web app's own files. The product stores only a short name such as `cable`, and the tile
+builds `images/products/cable-sm.png` from it. If no such file exists, the browser shows its broken-image icon and the
+product's name. The API refuses an empty image name, but it cannot know which files exist. So this can really happen
+when a product is added through the API.
 
 [`ProductPrice.jsx`](https://github.com/fredimachado/ProductDetails/blob/main/src/productdetails-web/src/components/ProductPrice.jsx)
 splits the price so that the dollars are large and the cents small:
@@ -119,10 +120,11 @@ const MAX_OFFERS = 2;
 
 The words on the sticker come from the server, in `tag.text`. The page picks only the place and the color.
 
-::: details Why a sticker might show another currency
-The page writes `$` in front of every price itself. The text `Save $1.60` is made by the Product API with .NET's
-currency format, which follows the language settings of the machine the API runs on. On a machine set to Brazilian
-Portuguese, the sticker would read `Save R$ 1,60` next to a price of `$18.90`. The code that makes the text is
+::: details Why the sticker and the price agree on the dollar sign
+The page writes `$` in front of every price itself. The text `Save $1.60` is made by the Product API. The API writes the
+same sign and always uses a point for the cents, whatever the language settings of its machine. Otherwise, on a machine
+set to Brazilian Portuguese, the sticker could read `Save $1,60` next to a price of `$18.90`. The code that makes the
+text is
 [`TagText.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Api/GraphQL/ProductTags/TagText.cs).
 :::
 

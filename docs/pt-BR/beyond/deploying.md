@@ -79,8 +79,8 @@ com 401, porque a Promotion API não consegue conferir um token que a Product AP
 ## O banco de dados vai primeiro {#the-database-goes-first}
 
 Código novo muitas vezes espera um índice ou uma coleção nova, então o [job de migração](/pt-BR/services/db-migration)
-deve terminar antes que os programas novos iniciem. No AppHost, nada espera por ele. Hoje isso é inofensivo, porque o
-MongoDB cria sozinho as coleções que faltam. O que faltaria por um momento são os índices únicos.
+deve terminar antes que os programas novos iniciem. No AppHost, todos os outros programas .NET esperam por ele. Essa
+linha, [`WaitForCompletion`](/pt-BR/services/apphost), só funciona no seu computador e não tem efeito num deploy.
 
 Num servidor isso vira um passo à parte: rode o job, confira que ele termina sem erro, e só então inicie o resto. Nesse
 tempo os programas **antigos** ainda rodam com o banco **novo**. Então uma migração pode acrescentar coisas, mas não pode
@@ -117,9 +117,10 @@ flowchart TB
 A vitrine fica no ar o tempo todo, fora o reinício da Product API. As ofertas que estão na hora começam um pouco
 atrasadas.
 
-Muitas plataformas fazem, em vez disso, uma **atualização gradual** (rolling update): iniciam a cópia nova antes de parar a
-antiga. Com as filas exclusivas de hoje, o worker novo é recusado, fica sem fazer nada, e continua assim quando o antigo já
-se foi. Para os workers, escolha "primeiro parar, depois iniciar", que o Kubernetes chama de
+Muitas plataformas fazem, em vez disso, uma **atualização gradual** (rolling update): iniciam a cópia nova antes de
+parar a antiga. Com as filas exclusivas de hoje, o worker novo é recusado e para ao iniciar, enquanto o antigo está lá.
+A plataforma então o inicia de novo e de novo, ou desiste da atualização. Para os workers, escolha "primeiro parar,
+depois iniciar", que o Kubernetes chama de
 [`Recreate`](https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#strategy).
 [Mais de uma instância](/pt-BR/beyond/scaling) tem os detalhes.
 
@@ -129,7 +130,8 @@ Uma plataforma pergunta a cada programa se ele está bem e o reinicia se não es
 
 - `/healthz`, nas duas APIs, sempre responde `Ok`, com o MongoDB acessível ou não.
 - `/health` e `/alive` só existem no ambiente Development.
-- Os workers não têm endereço nenhum. A plataforma só vê se o processo está rodando, e um worker parado à toa está.
+- Os workers não têm endereço nenhum. A plataforma só vê se o processo está rodando, e um Promotion worker em que toda
+  passada falha está.
 
 ## O que o AppHost consegue gerar {#what-the-apphost-can-generate}
 

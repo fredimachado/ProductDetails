@@ -84,25 +84,25 @@ Ao rodar, o programa primeiro se conecta ao RabbitMQ, depois confere se o MongoD
 então abre o servidor web que aceita requisições. Assim, ninguém consegue pedir produtos antes de o banco de dados ter
 respondido uma vez.
 
-Ele se recusa a iniciar quando falta algo de que precisa:
+Ele se recusa a iniciar quando não tem algo de que precisa:
 
-| O que falta | O que acontece |
+| O problema | O que acontece |
 |---|---|
 | `ADMIN_JWT_SIGNING_KEY` não está definida ou tem menos de 32 bytes | Uma `InvalidOperationException` que cita a variável, antes de qualquer outra coisa rodar |
 | O RabbitMQ não responde | Até cinco novas tentativas, com uma pausa maior antes de cada uma, e então o início falha |
 | O MongoDB não responde | O início falha depois de cerca de 30 segundos, a espera padrão do driver do MongoDB |
+| Outra cópia da API já está com a fila | O início falha com `RESOURCE_LOCKED`, a resposta do RabbitMQ para uma fila que pertence a outro |
 
 A falta da senha do admin não está nessa lista. Sem `ADMIN_PASSWORD`, a API inicia e ninguém consegue fazer login. É o
 modo somente leitura descrito em [Login](/pt-BR/services/api/login).
 
-::: details Mais fundo: a única falha que não impede o início
-Se a conexão com o RabbitMQ funciona mas a assinatura não, a API registra "There was an error while subscribing to
-RabbitMQ." no log e inicia mesmo assim. Ela nunca tenta de novo. Tudo funciona, menos uma coisa: as vitrines deixam de
-saber das mudanças feitas pelos workers.
+::: details Mais fundo: por que a API para quando não consegue escutar
+Sem a fila, a API ainda conseguiria responder a todas as requisições. Só faltaria uma coisa: as vitrines deixariam de
+saber das mudanças feitas pelos workers. Uma falha assim pode passar dias sem ninguém notar. Por isso o código deixa o
+erro passar, e o programa para com o motivo no log.
 
-Isso acontece quando uma segunda cópia da API inicia ao lado da primeira. A fila pertence à conexão da primeira cópia,
-e o RabbitMQ se recusa a compartilhá-la. [Mais de uma instância](/pt-BR/beyond/scaling) explica o que um sistema de
-verdade faz.
+Você encontra isso quando uma segunda cópia da API inicia ao lado da primeira. A fila pertence à conexão da primeira
+cópia, e o RabbitMQ se recusa a compartilhá-la.
 :::
 
 ## Por onde uma requisição passa ao entrar {#what-a-request-passes-on-its-way-in}
@@ -155,6 +155,9 @@ de exceções separa essas das outras:
 }
 ```
 
+O tipo da resposta é `application/problem+json`, o tipo próprio para erros. [Endpoints REST](/pt-BR/concepts/rest-apis)
+fala mais sobre ele.
+
 Uma regra violada sempre recebe 400, inclusive para um produto que não existe, caso em que muitas APIs responderiam
 404. O código é compartilhado com a Promotion API:
 [`ExceptionHandlerExtensions.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Infrastructure/ExceptionHandlerExtensions.cs).
@@ -178,8 +181,8 @@ estar definida aqui também.
 ## Só uma cópia {#one-copy-only}
 
 Rode uma única Product API. A fila dela no RabbitMQ é **exclusiva**: só a conexão que a criou pode usá-la, e ela some
-quando essa conexão fecha. O sinal também só chega aos navegadores conectados à cópia que o envia. Um sistema de
-verdade precisa resolver as duas coisas antes de acrescentar uma segunda cópia, e
+quando essa conexão fecha. Então uma segunda cópia para ao iniciar. O sinal também só chega aos navegadores conectados à
+cópia que o envia. Um sistema de verdade precisa resolver as duas coisas antes de acrescentar uma segunda cópia, e
 [Mais de uma instância](/pt-BR/beyond/scaling) mostra como.
 
 <div class="deeper">

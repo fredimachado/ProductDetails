@@ -168,9 +168,10 @@ A third address, `/healthz`, exists in every environment. It checks nothing and 
 runs.
 
 None of them asks MongoDB, so an API whose database is gone still reports that it is healthy. The three workers have no
-addresses, since they are not web servers. The only sign of life is that the process runs. For the
-[Promotion worker](/concepts/scheduled-work) this is almost enough, because it stops when a pass fails. The other two
-run on even if they could not subscribe to their queues, and then the error in the log is the only sign.
+addresses, since they are not web servers. The only sign of life is that the process runs. That tells you a little. A
+worker that cannot subscribe to its queues ends at startup, so a running one is listening. It does not tell you that the
+work succeeds. When a pass of the [Promotion worker](/concepts/scheduled-work) fails, or a handler in one of the other
+two, the program writes an error to the log and goes on. For the workers, watch the errors as well as the process.
 
 Keeping the two questions apart is useful in general. "Can it answer?" decides whether to restart a program. "Can it do
 its work?" decides whether to send it visitors. Restarting an API because its database is down helps nobody.

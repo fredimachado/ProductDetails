@@ -22,6 +22,9 @@ public class Validator : Validator<Request>
             .MinimumLength(2)
             .MaximumLength(2000);
 
+        RuleFor(x => x.Image)
+            .NotEmpty();
+
         RuleFor(x => x.Price)
             .GreaterThan(0);
     }

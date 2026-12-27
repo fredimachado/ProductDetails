@@ -1,3 +1,4 @@
+using System.Globalization;
 using ProductDetails.Api.GraphQL.Products;
 using ProductDetails.Domain.Tags;
 
@@ -8,7 +9,7 @@ public static class TagText
     public static string For(TagCategory category, decimal? value) => category switch
     {
         TagCategory.New => "New",
-        TagCategory.Save => $"Save {value:C}",
+        TagCategory.Save => string.Create(CultureInfo.InvariantCulture, $"Save ${value:N2}"),
         TagCategory.BestSeller => "Best Seller",
         TagCategory.FlashDeal => "Flash Deal",
         TagCategory.Clearance => "Clearance",

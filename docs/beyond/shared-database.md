@@ -128,9 +128,10 @@ the tags for every page. Someone has to own them.
 
 - **The copy is late.** Mia lowers a price, and a sale on the same product begins a second later. The start message may
   still carry the old regular price. The final check has to happen where the data is owned, in the Product worker.
-- **A refusal needs a way back.** Today the Product worker throws an exception if the sale price is too high, and the
-  message is dropped. After a split, the Promotion side would believe that the sale is running. The Product worker would
-  have to answer with a message such as "sale refused".
+- **A refusal needs a way back.** The Promotion API compares the prices when Mia creates a promotion, but the regular
+  price can drop before the sale starts. Then the Product worker throws an exception, and the message is dropped. After
+  a split, the Promotion side would believe that the sale is running. The Product worker would have to answer with a
+  message such as "sale refused".
 - **Lost messages do lasting damage.** A lost message means a copy that stays wrong. So
   [durable queues](/beyond/durable-messaging) and [an outbox](/beyond/outbox) come first, not later.
 - **The first copy.** A new service starts with an empty copy and needs a way to load what already exists.

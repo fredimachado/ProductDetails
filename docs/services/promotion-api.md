@@ -58,7 +58,9 @@ flowchart TB
   C -- "no" --> E2["400: not found"]
   C -- "yes" --> D{"On sale now, and the new one starts now?"}
   D -- "yes" --> E3["400: already on sale"]
-  D -- "no" --> F["Save the promotion"]
+  D -- "no" --> P{"Is the sale price below the regular price?"}
+  P -- "no" --> E4["400: price too high"]
+  P -- "yes" --> F["Save the promotion"]
 ```
 
 ### Rule 1: no overlap
@@ -92,20 +94,35 @@ Most such requests already fail rule 1. This one catches the moments in between:
 and the price has not gone back yet. A promotion that starts **later** is accepted, because by then the current sale has
 ended.
 
-::: details Deeper: what these checks do not catch
-**The price is not compared with the regular price.** The Admin form refuses a sale price that is not lower. The API does
-not. Send `"promotionalPrice": 500` for strings that cost $12, and you get 200. Later the Promotion worker publishes the
-promotion, and both the Product worker and the Tagging worker refuse it with an `InvalidPromotionException` in their
-logs. The shop stays correct, and the person who sent the request never hears about it.
+### Rule 3: a sale price is lower
 
-A check at creation would help and would not be enough, because an admin can lower the regular price before the promotion
-starts. So the workers' check has to stay in any case.
+```csharp
+var regularPrice = product.WasPrice ?? product.Price;
+if (request.PromotionalPrice >= regularPrice)
+{
+    throw new PromotionalPriceTooHighException(request.Stockcode, request.PromotionalPrice, regularPrice);
+}
+```
+
+A sale that costs as much as before, or more, is a mistake in the form. The answer says so at once: "The promotional
+price 21 of product MG-001 must be lower than its regular price 20.5."
+
+The first line picks the price to compare with. For a product on sale now, the regular price is in `WasPrice`. For any
+other product, it is `Price`.
+
+::: details Deeper: what these checks do not catch
+**The regular price can change before the sale starts.** Say the strings cost $12, and you plan a sale at $11 for next
+week. That passes. Then an admin lowers the regular price to $10. When the sale is due, the Promotion worker publishes
+the promotion, and both the Product worker and the Tagging worker refuse it with an `InvalidPromotionException` in their
+logs. The shop stays correct, and the person who planned the sale never hears about it. So the check here gives a quick
+answer, and the check in the workers protects the price.
 
 **Two requests at the same instant can both pass.** The handler looks for an overlap and inserts afterwards. If two
 requests both look before either inserts, both promotions are stored. MongoDB has no index that could refuse overlapping
-periods. If both are due in the same pass, the Promotion worker can publish both, because the first sale is usually not on
-the product yet when it looks at the second. The Product worker refuses to put a second sale on a product, so the price
-stays right. The Tagging worker has no such check, so the product can show two **Save** badges. [Duplicates and conflicts](/beyond/duplicates-and-conflicts) looks at this kind of gap.
+periods. If both are due in the same pass, the Promotion worker can publish both, because the first sale is usually not
+on the product yet when it looks at the second. The Product worker refuses to put a second sale on a product, so the
+price stays right. The Tagging worker only looks for tags of the same promotion, so the product can show two **Save**
+badges. [Duplicates and conflicts](/beyond/duplicates-and-conflicts) looks at this kind of gap.
 :::
 
 ## Stopping a promotion
@@ -149,7 +166,7 @@ Three details follow from the code:
 ## What the errors look like
 
 A field that fails the validator gives 400 with an `errors` object, one entry per field. A broken shop rule gives 400
-with a `reason`:
+with a `reason`, sent as `application/problem+json`:
 
 ```json
 {

@@ -1,6 +1,6 @@
 @ProductDetails.Api_HostAddress = http://localhost:5076
 
-GET {{ProductDetails.Api_HostAddress}}/weatherforecast/
+GET {{ProductDetails.Api_HostAddress}}/graphql?query={products{stockcode name price wasPrice}}
 Accept: application/json
 
 ###

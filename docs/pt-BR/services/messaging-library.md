@@ -58,7 +58,11 @@ public async Task Publish<T>(T message) where T : class, IBusMessage
     var routingKey = JsonNamingPolicy.SnakeCaseLower.ConvertName(typeof(T).Name);
     var exchange = ExchangeNameProvider.Get(_settings.ExchangeName);
 
-    await using var channel = await _connection.CreateChannelAsync();
+    // ...
+    await using var channel = await _connection.CreateChannelAsync(
+        new CreateChannelOptions(
+            publisherConfirmationsEnabled: true,
+            publisherConfirmationTrackingEnabled: true));
 
     // ...
 
@@ -79,15 +83,19 @@ public async Task Publish<T>(T message) where T : class, IBusMessage
    escreve routing keys à mão, então os dois lados não discordam da grafia. Renomear a classe muda a chave.
 2. **A exchange vem da configuração do programa.** O Promotion worker tem `promotion`. O Product worker e o Tagging
    worker têm `product`.
-3. **Um canal novo é aberto para cada mensagem** e fechado em seguida. Isso custa uma ida e volta ao RabbitMQ a cada vez.
-   Com algumas mensagens por minuto, ninguém percebe.
+3. **Um canal novo é aberto para cada mensagem** e fechado em seguida. Isso custa uma ida e volta ao RabbitMQ a cada
+   vez. Com algumas mensagens por minuto, ninguém percebe. As duas opções são explicadas abaixo.
 4. **O corpo é JSON**, com os nomes das propriedades exatamente como no C#: `Stockcode`, e não `stockcode`.
-5. **As propriedades** levam um id de mensagem aleatório, um id de correlação aleatório e a hora. O id de correlação serve
-   para ligar mensagens relacionadas. Aqui cada mensagem recebe um novo, então ele não liga nada.
+5. **As propriedades** levam um id de mensagem aleatório, um id de correlação aleatório e a hora. O id de correlação
+   serve para ligar mensagens relacionadas. Aqui cada mensagem recebe um novo, então ele não liga nada.
 
-Com `mandatory: false`, o RabbitMQ descarta em silêncio uma mensagem que nenhuma fila quer. O código também não pede
-[publisher confirms](https://www.rabbitmq.com/docs/confirms), o recibo com que o RabbitMQ diz que está com a mensagem.
-Quando `Publish` termina sem erro, a mensagem foi entregue à conexão, e só isso.
+As duas opções pedem [publisher confirms](https://www.rabbitmq.com/docs/confirms), o recibo com que o RabbitMQ diz que
+está com a mensagem. Com elas, o `BasicPublishAsync` só retorna quando o recibo chegou, e lança um erro se o RabbitMQ
+recusa a mensagem. Então, quando o `Publish` retorna, a mensagem está no RabbitMQ. Quando ele lança um erro, quem chamou
+sabe que precisa tentar de novo, e o [Promotion worker](/pt-BR/services/promotion-worker#publish-first-then-mark) tenta.
+
+O recibo não diz que alguém vai ler a mensagem. Com `mandatory: false`, o RabbitMQ descarta em silêncio uma mensagem que
+nenhuma fila quer, e a confirma do mesmo jeito.
 
 ## Dizer o que você quer ouvir {#saying-what-you-want-to-hear}
 
@@ -169,9 +177,11 @@ e [Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) mostra as opções
 </div>
 
 ::: details O que acontece quando preparar uma fila falha
-O `StartAsync` captura o erro de cada tipo de mensagem, escreve "There was an error while subscribing to RabbitMQ." no
-log e segue em frente. O programa continua rodando, mas está surdo para aquela mensagem. O painel o mostra como
-**Running**. Nada tenta de novo até o programa ser reiniciado. É assim que uma segunda cópia de um worker terminaria.
+O `StartAsync` deixa o erro passar, então o programa para ao iniciar, com o motivo no log. Um programa que seguisse sem
+as suas mensagens pareceria saudável e não faria nada, o que é mais difícil de notar do que um que sumiu.
+
+É assim que uma segunda cópia de um worker termina. O log dela cita `RESOURCE_LOCKED`, a resposta do RabbitMQ quando uma
+fila pertence a outra conexão.
 :::
 
 ## Quando chega uma mensagem {#when-a-message-arrives}
@@ -181,8 +191,7 @@ flowchart TB
   A["Chega uma mensagem"] --> B["Cria um escopo, inicia uma atividade de trace"]
   B --> C{"Lê o JSON"}
   C -- "um objeto" --> D["Roda o handler"]
-  C -- "null" --> E["Registra um aviso e retorna"]
-  C -- "inválido" --> G
+  C -- "null ou inválido" --> G
   D -- "terminou" --> F["Ack: o RabbitMQ apaga a mensagem"]
   D -- "lançou um erro" --> G["Registra o erro, nack: o RabbitMQ descarta"]
 ```
@@ -193,7 +202,8 @@ O código dessas caixas é um único bloco `try`:
 try
 {
     // ...
-    var message = JsonSerializer.Deserialize(args.Body.Span, type);
+    var message = JsonSerializer.Deserialize(args.Body.Span, type)
+        ?? throw new JsonException("The message is empty.");
 
     // ...
 
@@ -226,11 +236,14 @@ O código lê o id da mensagem, o id de correlação e a hora, e depois não faz
 quando a mesma mensagem chega duas vezes. Os handlers têm de lidar com isso. Veja
 [Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts).
 
-::: warning Atenção: um corpo que é só null trava a fila
-Se o corpo é a palavra JSON `null`, o código registra "Received an empty message." e retorna sem ack nem nack. Com um
-prefetch de 1, o RabbitMQ fica esperando uma resposta que nunca vem e não manda mais nada a esse consumidor até o
-programa ser reiniciado. Nenhum código do projeto envia uma mensagem assim, mas qualquer pessoa pode enviar pela página
-de gerenciamento do RabbitMQ.
+::: details Por que uma mensagem vazia é um erro
+O corpo de uma mensagem pode ser a palavra JSON `null`. Isso é JSON válido, então a leitura não falha, mas não há nada
+para tratar. O código transforma isso em um erro, "The message is empty.", e a mensagem segue o caminho de qualquer
+outra falha: vai para o log, recebe um nack e é descartada.
+
+A resposta importa. Com um prefetch de 1, o RabbitMQ não manda mais nada a um consumidor até ele responder à mensagem
+atual. Uma única mensagem sem ack nem nack travaria a fila inteira. Nenhum código do projeto envia uma mensagem vazia,
+mas qualquer pessoa pode enviar pela página de gerenciamento do RabbitMQ.
 :::
 
 ## Seguir uma mensagem nos traces {#following-a-message-in-the-traces}
@@ -244,7 +257,11 @@ dela como tags. É assim que publicar e tratar aparecem como um só trace no pai
 ::: details Depois que o RabbitMQ reinicia
 O RabbitMQ.Client se reconecta sozinho, tentando a cada cinco segundos, e depois declara de novo as exchanges, filas,
 bindings e consumidores. As duas coisas vêm ligadas por padrão. As filas voltam vazias, porque as antigas não eram
-duráveis. Mensagens publicadas enquanto a conexão estava fora falham com um erro em quem publica.
+duráveis.
+
+Mensagens publicadas enquanto a conexão está fora falham com um erro em quem publica, então o Promotion worker as envia
+em uma passada posterior. Resta uma brecha. Se quem publica volta antes de um destinatário ter a sua fila de novo, o
+RabbitMQ confirma a mensagem e a descarta.
 :::
 
 ## Dois lados, dois jeitos de achar a exchange {#two-sides-two-ways-to-find-the-exchange}

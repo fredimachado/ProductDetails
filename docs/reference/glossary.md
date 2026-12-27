@@ -45,12 +45,13 @@ A set of tools that starts a system made of many programs on your machine, conne
 
 ### At-least-once delivery
 A promise that a message arrives one or more times, never zero. Duplicates are possible, so handlers must cope with
-them. In this project: there is no such promise, because a message can be lost. See
-[Messages that survive](/beyond/durable-messaging).
+them. In this project: the Promotion worker sends this way, because it tries again until RabbitMQ has the message and
+the promotion is marked. From RabbitMQ to a worker there is no such promise. See [The outbox](/beyond/outbox).
 
 ### At-most-once delivery
-A message arrives once or not at all. In this project: every message travels this way, because no lost message is sent
-again. See [Lost messages](/operations/lost-messages).
+A message arrives once or not at all. In this project: the way from RabbitMQ to each program works like this, because a
+message that a program missed or could not handle is not delivered again. See
+[Lost messages](/operations/lost-messages).
 
 ### Authentication and authorization
 Authentication finds out who is asking. Authorization decides whether they may do it. In this project: the login does
@@ -200,7 +201,7 @@ nothing itself. In this project: `promotion` and `product`. See [Messaging with 
 
 ### Exclusive queue
 A queue that belongs to one connection and is deleted when that connection closes. In this project: every queue is
-exclusive, so a stopped program misses the messages sent while it is away.
+exclusive, so a stopped program misses the messages sent while it is away, and a second copy of a program cannot start.
 [RabbitMQ](https://www.rabbitmq.com/docs/queues#exclusive-queues). See [Lost messages](/operations/lost-messages).
 
 ## F
@@ -370,7 +371,7 @@ read. In this project: not used, so the last write wins.
 
 ### Outbox
 A list of messages still to be sent, saved together with the change they announce. A crash between saving and sending
-then loses nothing. In this project: there is none.
+then loses nothing. In this project: there is none, although the promotions with their marks work much like one.
 [microservices.io](https://microservices.io/patterns/data/transactional-outbox.html). See
 [The outbox](/beyond/outbox).
 
@@ -425,9 +426,10 @@ A tag that belongs to a sale, Save or Flash Deal. The Tagging worker adds it and
 A program that sends messages. In this project: the three workers. See [Messages](/reference/messages).
 
 ### Publisher confirm
-The broker's answer to a publisher that it has taken a message. In this project: not turned on.
+The broker's answer to a publisher that it has taken a message. In this project: turned on, so sending fails when
+RabbitMQ does not take the message. A message that no queue wanted is confirmed too.
 [RabbitMQ](https://www.rabbitmq.com/docs/confirms#publisher-confirms). See
-[Messages that survive](/beyond/durable-messaging).
+[The messaging code](/services/messaging-library).
 
 ## Q
 

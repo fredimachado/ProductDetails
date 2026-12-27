@@ -51,6 +51,20 @@ public class CreatePromotionCommandHandlerTests
         _promotions.Inserted.Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(100)]
+    [InlineData(120)]
+    public async Task Handle_PriceNotBelowTheRegularPrice_ThrowsAndInsertsNothing(decimal promotionalPrice)
+    {
+        // On sale at 80: the price to beat is the regular 100, because this sale ends before the next one starts.
+        _products.Add(new Product("MG-001", "name", "description", "image", price: 80m, wasPrice: 100m));
+
+        var act = () => _handler.Handle(new CreatePromotionCommand("MG-001", promotionalPrice, Now.AddDays(2), Now.AddDays(3)), CancellationToken.None);
+
+        await act.Should().ThrowAsync<PromotionalPriceTooHighException>();
+        _promotions.Inserted.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Handle_UnknownProduct_ThrowsProductNotFound()
     {

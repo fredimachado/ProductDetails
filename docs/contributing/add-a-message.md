@@ -487,6 +487,7 @@ And to `src/ProductDetails.AppHost/Program.cs`, next to the other workers:
 builder.AddDotnetProject("productdetails-pricehistory-worker",
         "../ProductDetails.PriceHistory.Worker/ProductDetails.PriceHistory.Worker.csproj")
     .WithReferenceWait(mongoDb)
+    .WaitForCompletion(dbMigration)
     .WithReferenceWait(rabbitMq);
 ```
 
@@ -511,8 +512,9 @@ Know the limits of what you built:
 - **The notebook has gaps.** The new queue is as short-lived as the others. A price that changes while the new worker is
   stopped is not recorded. For a history that is worse than for a sticker, so
   [durable queues](/beyond/durable-messaging) matter more here.
-- **A repeat would be written twice.** Today that hardly happens. Once queues are durable, the record needs an identity,
-  such as promotion ID and new price in a unique index.
+- **A repeat would be written twice.** Today there is hardly one. When a promotion message comes twice, the Product
+  worker refuses the second one, so it reports no second price change. Once queues are durable, RabbitMQ can deliver the
+  same message again, and the record needs an identity, such as promotion ID and new price in a unique index.
 - **Mia's own edits are missing.** `POST /products/update` changes prices too, but the Product API has no publisher. It
   would need `AddRabbitMqPublisher` and `RabbitMq:ExchangeName` set to `product`.
 

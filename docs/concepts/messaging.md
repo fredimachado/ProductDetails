@@ -172,15 +172,15 @@ That has consequences:
 - **While it is away, its messages go nowhere.** The exchange finds no matching queue and drops the message. The sender
   could ask to be told, with a flag called `mandatory`. This code sets it to `false`.
 - **A second copy of the same program cannot listen.** It would declare a queue of the same name, and RabbitMQ refuses,
-  because the queue belongs to another connection. The refusal is caught and logged as "There was an error while
-  subscribing to RabbitMQ." The second copy keeps running and does nothing.
+  because the queue belongs to another connection. The second copy then stops at startup, with RabbitMQ's answer,
+  `RESOURCE_LOCKED`, in its log.
 
 The same line creates all five queues, so the last point is true for the Product API and for both workers.
 
 For the Product API the flags are a reasonable choice. Its one message means "tell the browsers to refresh", and an old
-one is worth nothing. For the workers the price is higher. The Promotion worker writes down that a sale was announced and
-then sends the message. If the Product worker is restarting at that moment, the sale never reaches the price, and nothing
-tries again.
+one is worth nothing. For the workers the price is higher. The Promotion worker sends the message that starts a sale,
+and RabbitMQ confirms that it has it. The confirmation comes even if the Product worker is restarting at that moment and
+has no queue. The sale then never reaches the price, and nothing tries again.
 
 It can happen at startup too. All the workers start together. If the Promotion worker makes its first pass before the
 other two have declared their queues, the messages of that pass are dropped.
@@ -191,23 +191,28 @@ consumers again. The program carries on without a restart. The queue it gets bac
 one was deleted with the old connection.
 :::
 
-::: details A message that stops its queue
-The consumer has one way out without an answer. If the body of a message is the JSON word `null`, the code logs "Received
-an empty message." and returns, with neither an ack nor a nack. RabbitMQ keeps waiting for the answer, and with a
-prefetch of 1 it hands out nothing more from that queue until the program restarts. The project's own sender never sends
-such a body. Somebody who publishes one by hand from the RabbitMQ management page would run into it.
+::: details Why every message needs an answer
+RabbitMQ waits for an ack or a nack, and with a prefetch of 1 it hands out nothing more from that queue until it has
+one. So the consumer answers in every case, also when a message holds nothing. If the body is the JSON word `null`, the
+code treats it as an error, "The message is empty.", and sends a nack. The project's own sender never sends such a body,
+but somebody can publish one by hand from the RabbitMQ management page.
 :::
 
 ## At most once
 
-Put together, each message is handled once or not at all. This promise is called
-[at-most-once delivery](https://www.rabbitmq.com/docs/reliability). It has a pleasant side, that no handler has to worry
-about seeing the same message twice. The unpleasant side is that some work may never be done, and no error is shown to
-anyone but the log.
+Put together, each worker handles a message once or not at all, as long as it is sent once. This promise is called
+[at-most-once delivery](https://www.rabbitmq.com/docs/reliability). Its unpleasant side is that some work may never be
+done, and no error is shown to anyone but the log.
 
-Most systems that change data want the opposite promise, at least once. Then nothing is lost, and handlers have to cope
-with duplicates. It takes durable queues, messages marked as persistent, a confirmation to the sender, and a dead-letter
-queue. [Messages that survive](/beyond/durable-messaging) makes those changes one by one.
+The first part of the way is better protected. The sender waits until RabbitMQ
+[confirms](https://www.rabbitmq.com/docs/confirms#publisher-confirms) that it has the message. If that fails, the
+Promotion worker sends it again at its next pass. Now and then it sends one twice, when it could not write down that the
+first one was out. That is the opposite promise, **at least once**, and it is why the workers have to cope with a
+repeat. [Duplicates and conflicts](/beyond/duplicates-and-conflicts) shows how they do.
+
+Most systems that change data want at least once all the way. Then nothing is lost. That also takes durable queues,
+messages marked as persistent, and a dead-letter queue. [Messages that survive](/beyond/durable-messaging) makes those
+changes one by one.
 
 For a demo shop on your own machine, the simple version has a real advantage. Every start begins with empty queues, and
 nothing from yesterday's experiment gets in the way.

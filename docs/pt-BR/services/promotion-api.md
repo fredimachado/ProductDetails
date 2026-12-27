@@ -60,7 +60,9 @@ flowchart TB
   C -- "não" --> E2["400: não encontrado"]
   C -- "sim" --> D{"Está em oferta agora, e a nova começa agora?"}
   D -- "sim" --> E3["400: já está em oferta"]
-  D -- "não" --> F["Grava a promoção"]
+  D -- "não" --> P{"O preço de oferta é menor que o normal?"}
+  P -- "não" --> E4["400: preço alto demais"]
+  P -- "sim" --> F["Grava a promoção"]
 ```
 
 ### Regra 1: sem sobreposição {#rule-1-no-overlap}
@@ -94,21 +96,35 @@ A maioria dessas requisições já é barrada pela regra 1. Esta pega os momento
 terminar no calendário, e o preço ainda não voltou. Uma promoção que começa **mais tarde** é aceita, porque até lá a
 oferta atual terá terminado.
 
-::: details Mais fundo: o que essas verificações não pegam
-**O preço não é comparado com o preço normal.** O formulário da área Admin recusa um preço de oferta que não seja menor.
-A API não. Envie `"promotionalPrice": 500` para cordas que custam $12, e você recebe 200. Mais tarde o Promotion
-worker publica a promoção, e tanto o Product worker quanto o Tagging worker a recusam com uma
-`InvalidPromotionException` nos logs. A loja continua correta, e quem enviou a requisição nunca fica sabendo.
+### Regra 3: o preço de oferta é menor {#rule-3-a-sale-price-is-lower}
 
-Uma verificação na criação ajudaria e não seria suficiente, porque um admin pode baixar o preço normal antes de a
-promoção começar. Então a verificação dos workers precisa continuar de qualquer jeito.
+```csharp
+var regularPrice = product.WasPrice ?? product.Price;
+if (request.PromotionalPrice >= regularPrice)
+{
+    throw new PromotionalPriceTooHighException(request.Stockcode, request.PromotionalPrice, regularPrice);
+}
+```
+
+Uma oferta que custa o mesmo que antes, ou mais, é um engano no formulário. A resposta diz isso na hora: "The
+promotional price 21 of product MG-001 must be lower than its regular price 20.5."
+
+A primeira linha escolhe o preço da comparação. Para um produto em oferta agora, o preço normal está em `WasPrice`. Para
+qualquer outro, é `Price`.
+
+::: details Mais fundo: o que essas verificações não pegam
+**O preço normal pode mudar antes de a oferta começar.** Digamos que as cordas custem $12 e você planeje uma oferta a
+$11 para a semana que vem. Isso passa. Depois um admin baixa o preço normal para $10. Quando chega a hora, o Promotion
+worker publica a promoção, e tanto o Product worker quanto o Tagging worker a recusam com uma
+`InvalidPromotionException` nos logs. A loja continua correta, e quem planejou a oferta nunca fica sabendo. Então a
+verificação daqui dá uma resposta rápida, e a dos workers protege o preço.
 
 **Duas requisições no mesmo instante podem passar as duas.** O handler procura uma sobreposição e grava depois. Se duas
 requisições olham antes de qualquer uma gravar, as duas promoções são gravadas. O MongoDB não tem um índice que recuse
 períodos sobrepostos. Se as duas começam na mesma passada, o Promotion worker pode publicar as duas, porque em geral a
 primeira oferta ainda não está no produto quando ele olha a segunda. O Product worker se recusa a colocar uma segunda
-oferta em um produto, então o preço continua certo. O Tagging worker não tem essa verificação, então o produto pode
-mostrar dois selos **Save**.
+oferta em um produto, então o preço continua certo. O Tagging worker só procura etiquetas da mesma promoção, então o
+produto pode mostrar dois selos **Save**.
 [Duplicatas e conflitos](/pt-BR/beyond/duplicates-and-conflicts) trata desse tipo de brecha.
 :::
 
@@ -153,7 +169,7 @@ Três detalhes decorrem do código:
 ## Como são os erros {#what-the-errors-look-like}
 
 Um campo que não passa no validador dá 400 com um objeto `errors`, uma entrada por campo. Uma regra da loja violada dá
-400 com um `reason`:
+400 com um `reason`, enviado como `application/problem+json`:
 
 ```json
 {

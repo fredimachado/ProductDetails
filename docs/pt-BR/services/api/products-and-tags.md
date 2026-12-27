@@ -60,6 +60,9 @@ RuleFor(x => x.Stockcode)
     .MinimumLength(2)
     .MaximumLength(10);
 // ...
+RuleFor(x => x.Image)
+    .NotEmpty();
+
 RuleFor(x => x.Price)
     .GreaterThan(0);
 ```
@@ -69,8 +72,8 @@ RuleFor(x => x.Price)
 | `stockcode` | 2 a 10 caracteres |
 | `name` | 2 a 50 caracteres |
 | `description` | 2 a 2000 caracteres |
+| `image` | Não pode estar vazio |
 | `price` | Maior que 0 |
-| `image` | Nenhuma regra |
 
 Estas são as regras para cadastrar e editar um produto. Os dois endpoints de etiquetas só exigem um `stockcode` que não
 esteja vazio e uma `category` que um admin possa colocar.
@@ -88,9 +91,10 @@ resposta a uma etiqueta que um admin não pode colocar:
 }
 ```
 
-`image` é a primeira parte do nome de um arquivo na aplicação web, como `cable` para `cable-sm.png`. Nada confere esse
-valor, e a API não tem como saber quais arquivos a aplicação web tem. Um nome errado é gravado e resulta em um quadro
-de produto com a imagem quebrada. O formulário da área Admin evita isso oferecendo uma lista com os nomes que existem.
+`image` é a primeira parte do nome de um arquivo na aplicação web, como `cable` para `cable-sm.png`. Ele não pode estar
+vazio, porque o schema GraphQL promete uma imagem para cada produto. Um único produto sem ela quebraria a lista inteira.
+A API não tem como saber quais arquivos a aplicação web tem, então um nome errado é gravado e resulta em um quadro de
+produto com a imagem quebrada. O formulário da área Admin evita isso oferecendo uma lista com os nomes que existem.
 
 ## Cadastrar um produto {#adding-a-product}
 

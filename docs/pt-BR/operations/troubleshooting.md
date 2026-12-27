@@ -44,7 +44,8 @@ Se o pão não está na prateleira, pergunte primeiro se o padeiro veio trabalha
 
 ### O MongoDB recusa todos os programas {#mongodb-refuses-every-program}
 
-- **Sintoma.** Os programas param no início, e os logs dizem que a autenticação falhou.
+- **Sintoma.** O `mongodb` roda, mas fica **Unhealthy** no painel. O job de migração, as APIs e os workers ficam em
+  **Waiting**.
 - **Causa.** Os segredos do Aspire foram apagados, e o volume do MongoDB foi mantido. O Aspire criou uma senha nova, e
   o banco de dados ainda tem a antiga.
 - **Correção.** Remova o volume também, o que apaga os dados.
@@ -82,11 +83,11 @@ Se o pão não está na prateleira, pergunte primeiro se o padeiro veio trabalha
 
 - **Causa, da mais provável para a menos provável.**
   1. Ainda não se passaram dez segundos.
-  2. O Promotion worker não está rodando. Um erro com o RabbitMQ ou o MongoDB o encerra.
+  2. O Promotion worker não está rodando, ou as passadas dele falham porque o RabbitMQ ou o MongoDB está fora do ar.
+     Nesse caso o log dele diz "Promotion pass failed."
   3. O Product worker não estava escutando quando a oferta foi anunciada, ou recusou a mensagem.
-- **Correção.** Inicie o worker que está parado. No segundo caso, a oferta então aparece sozinha, a não ser que uma
-  falha do RabbitMQ tenha encerrado o worker. Aí a primeira oferta que venceu conta como anunciada sem ter sido. Nesse
-  caso, e no terceiro, use [Mensagens perdidas](/pt-BR/operations/lost-messages) para consertar.
+- **Correção.** Inicie a parte que está parada. No segundo caso, a oferta então aparece sozinha. No terceiro, use
+  [Mensagens perdidas](/pt-BR/operations/lost-messages) para consertar.
 
 ### Uma promoção para a semana que vem não aparece agora {#a-promotion-for-next-week-does-not-appear-now}
 
@@ -97,8 +98,8 @@ Se o pão não está na prateleira, pergunte primeiro se o padeiro veio trabalha
 
 - **Causa.** Um dos dois workers perdeu a mensagem. Por alguns instantes depois de um início ou de um fim isso é normal,
   porque eles trabalham de forma independente.
-- **Correção.** Se continuar assim, veja
-  [Só um worker perdeu o início](/pt-BR/operations/lost-messages#only-one-worker-missed-the-start).
+- **Correção.** Se continuar assim, descubra qual worker perdeu o quê e
+  [conserte](/pt-BR/operations/lost-messages#repair-it).
 
 ### Stop diz OK, e a oferta continua {#stop-says-ok-and-the-sale-stays}
 
@@ -113,45 +114,51 @@ Se o pão não está na prateleira, pergunte primeiro se o padeiro veio trabalha
   recusada ou perdida no início. A área Admin não mostra nenhum dos dois tipos.
 - **Correção.** Liste as promoções em um [shell do MongoDB](/pt-BR/run/look-inside) com
   `db.Promotions.find({ Stockcode: "MG-002" })`. Termine a nova antes de a outra começar, ou conserte a perdida. Uma
-  promoção cujo `PublishedDateUtc` é `null` ainda não mexeu no produto, então você pode apagá-la com
-  `db.Promotions.deleteOne({ _id: "<promotion id>" })`.
+  promoção cujo `PublishedDateUtc` é `null` ainda não começou. Se o produto também não traz o id dela em `PromotionId`,
+  você pode apagá-la com `db.Promotions.deleteOne({ _id: "<promotion id>" })`.
 
 ### "is already on sale", logo depois de parar a oferta {#is-already-on-sale-right-after-you-stopped-the-sale}
 
 - **Causa.** O **Stop** só muda o fim da promoção. O preço continua sendo o de oferta até os workers agirem.
 - **Correção.** Espere cerca de dez segundos e tente de novo.
 
+### "must be lower than its regular price" {#must-be-lower-than-its-regular-price}
+
+- **Causa.** O preço da promoção é igual ao preço normal, ou maior. Durante uma oferta, o preço normal é o que aparece
+  riscado. Também pode ser que alguém o tenha mudado desde que você abriu o formulário.
+- **Correção.** Clique em **Refresh** para ver o preço atual e escolha um menor.
+
 ## A vitrine {#the-storefront}
 
 ### Os preços só mudam depois de recarregar {#prices-change-only-after-a-reload}
 
 - **Causa, da mais provável para a menos provável.**
-  1. A página ficou sem conexão por mais de uns 40 segundos, ou foi aberta com a Product API fora do ar. Depois disso ela
-     não tenta de novo.
-  2. A Product API está rodando, mas sem a assinatura. O log dela tem "There was an error while subscribing to RabbitMQ."
-     Isso acontece quando uma segunda cópia dela está rodando.
-- **Correção.** Recarregue a página. No segundo caso, pare a outra cópia e reinicie a Product API.
+  1. A página ficou sem conexão por mais de uns 40 segundos, ou foi aberta com a Product API fora do ar. Depois disso
+     ela não tenta de novo.
+  2. A Product API perdeu a conexão com o RabbitMQ. Ela responde às requisições, mas não fica sabendo que uma oferta
+     começou ou terminou.
+- **Correção.** Recarregue a página. No segundo caso, inicie o RabbitMQ de novo. A API reconecta sozinha.
 
-### O selo Save mostra outra moeda {#the-save-badge-shows-another-currency}
+### Preços e selos mostram dólares, seja qual for a sua configuração {#prices-and-badges-show-dollars-whatever-your-settings}
 
-- **Causa.** A Product API escreve o selo com as configurações regionais da máquina em que roda. Os preços vêm da aplicação
-  web, sempre com cifrão de dólar.
-- **Correção.** É só uma diferença de exibição. Para mudar, defina a cultura na API, ou deixe a aplicação web formatar o
-  valor a partir do `value` da etiqueta.
+- **Causa.** O cifrão de dólar faz parte do código. A aplicação web o escreve na frente dos preços, e
+  [`TagText.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Api/GraphQL/ProductTags/TagText.cs),
+  na Product API, o escreve no selo **Save**. Nenhum dos dois pergunta qual é o idioma do seu computador.
+- **Correção.** Para usar outra moeda, mude os dois lugares. Eles precisam combinar, porque aparecem lado a lado.
 
 ### Um produto está com a imagem quebrada {#a-product-has-a-broken-picture}
 
-- **Causa.** O `image` dele não corresponde a um arquivo da aplicação web. A API aceita qualquer texto ali.
+- **Causa.** O `image` dele não corresponde a um arquivo da aplicação web. A API recusa um nome
+  vazio e aceita qualquer outro texto.
 - **Correção.** Edite o produto na área Admin e escolha uma imagem da lista.
 
-## Um worker está rodando e não faz nada {#a-worker-is-running-and-does-nothing}
+## Um worker para logo depois de iniciar {#a-worker-stops-right-after-it-starts}
 
-- **Sintoma.** O painel mostra que ele está rodando, as ofertas são anunciadas, e o log dele não tem entradas
-  "Received".
-- **Causa.** Ele não conseguiu criar as filas no início. O log diz "There was an error while subscribing to RabbitMQ." Em
-  geral, uma segunda cópia do mesmo worker já está com elas, porque cada fila pertence a uma conexão.
-- **Correção.** Pare a segunda cópia e depois reinicie a que você quer manter. Ele só assina quando inicia. Depois confira
-  as ofertas que mudaram nesse meio-tempo.
+- **Sintoma.** O programa termina enquanto está iniciando, e o log dele cita `RESOURCE_LOCKED`.
+- **Causa.** Uma segunda cópia do mesmo worker está rodando e já está com as filas. Cada fila pertence a uma conexão,
+  então o RabbitMQ recusa a recém-chegada. Uma segunda Product API termina do mesmo jeito.
+- **Correção.** Pare a outra cópia e depois inicie a que você quer manter. Depois confira as ofertas que mudaram nesse
+  meio-tempo.
 
 ## O script de dados de exemplo para {#the-seed-script-stops}
 

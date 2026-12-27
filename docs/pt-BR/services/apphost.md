@@ -42,10 +42,12 @@ programa empacotado que o Docker roda isolado. O Aspire 17.0.0 escolhe as imagen
 Um **parâmetro** é um valor que o AppHost precisa receber de fora. Há dois no código:
 
 ```csharp
+// Optional: unset => both APIs start read-only (login 503, admin tokens rejected). Set it locally with
+// aspire secret set Parameters:admin-password <pw>
 var adminPassword = builder.AddParameter("admin-password", secret: true)
     .AsOptional();
 
-// Generated on the first run and kept in the AppHost user secrets, so tokens survive restarts.
+// Generated on the first run and kept in Aspire's secret store for this AppHost, so tokens survive restarts.
 var adminJwtSigningKey = builder.AddParameter("admin-jwt-signing-key",
     new GenerateParameterDefault { MinLength = 32, Special = false }, secret: true, persist: true);
 ```
@@ -64,8 +66,9 @@ pare e inicie o AppHost:
 aspire secret set Parameters:admin-password "<admin password>"
 ```
 
-O comentário no código fala em user secrets, o armazém do próprio .NET. O Aspire copia esses valores uma vez, no
-primeiro início, e dali em diante usa só o seu próprio arquivo. Depois disso, `dotnet user-secrets` não tem efeito aqui.
+Se você já usou o `dotnet user-secrets`, o armazém do próprio .NET, neste projeto: o Aspire copia esses valores uma vez,
+no primeiro início, e dali em diante usa só o seu próprio arquivo. Depois disso, `dotnet user-secrets` não tem efeito
+aqui.
 
 `secret: true` esconde o valor no painel.
 
@@ -88,6 +91,7 @@ Cada programa .NET é um item da lista. Este é a Product API:
 var api = builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
     .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb)
+    .WaitForCompletion(dbMigration)
     .WithReferenceWait(rabbitMq)
     .WithEnvironment("ADMIN_PASSWORD", adminPassword)
     .WithEnvironment("ADMIN_JWT_SIGNING_KEY", adminJwtSigningKey);
@@ -106,10 +110,13 @@ Fonte: [`ResourceBuilderExtensions.cs`](https://github.com/fredimachado/ProductD
 - **`WithReference`** dá o endereço ao programa. Ele define uma
   [variável de ambiente](https://pt.wikipedia.org/wiki/Vari%C3%A1vel_de_ambiente) chamada `ConnectionStrings__mongodb`,
   com a porta, o usuário e a senha dentro. O .NET lê dois underscores como dois-pontos e ignora maiúsculas e minúsculas,
-  então o código a encontra como `ConnectionStrings:MongoDb`. Ela vence o valor que está no `appsettings.json` do próprio
-  programa.
+  então o código a encontra como `ConnectionStrings:MongoDb`. Ela vence o valor que está no `appsettings.json` do
+  próprio programa.
 - **`WaitFor`** segura o programa até o armazenamento estar pronto. Os recursos do MongoDB e do RabbitMQ já vêm com
   health checks, então "pronto" significa que o servidor respondeu, e não só que o contêiner iniciou.
+- **`WaitForCompletion`** faz parte do Aspire. Ele segura o programa até o
+  [job de migração](/pt-BR/services/db-migration) terminar sem erro, para que ninguém use o banco antes de os índices
+  existirem.
 
 `WithExternalHttpEndpoints` marca as duas APIs como acessíveis de fora. Só faz diferença quando o AppHost é usado para
 publicar o projeto, o que este repositório não faz.
@@ -119,27 +126,27 @@ publicar o projeto, o que este repositório não faz.
 | Recurso | Espera por | Também recebe |
 |---|---|---|
 | `productdetails-dbmigration` | MongoDB | |
-| `productdetails-api` | MongoDB, RabbitMQ | Senha de admin, chave de assinatura |
-| `productdetails-promotion-api` | MongoDB, RabbitMQ | Senha de admin, chave de assinatura |
-| `productdetails-promotion-worker` | MongoDB, RabbitMQ | |
-| `productdetails-worker` | MongoDB, RabbitMQ | |
-| `productdetails-tagging-worker` | MongoDB, RabbitMQ | |
+| `productdetails-api` | MongoDB, o job de migração, RabbitMQ | Senha de admin, chave de assinatura |
+| `productdetails-promotion-api` | MongoDB, o job de migração, RabbitMQ | Senha de admin, chave de assinatura |
+| `productdetails-promotion-worker` | MongoDB, o job de migração, RabbitMQ | |
+| `productdetails-worker` | MongoDB, o job de migração, RabbitMQ | |
+| `productdetails-tagging-worker` | MongoDB, o job de migração, RabbitMQ | |
 | `productdetails-web` | As duas APIs | Os endereços das duas APIs |
 
 ```mermaid
 flowchart TB
   M[("mongodb")] --> J["Job de migração"]
-  M --> A["Product API, Promotion API"]
+  J --> A["Product API, Promotion API"]
   R[("rabbitmq")] --> A
-  M --> W["Workers Promotion, Product e Tagging"]
+  J --> W["Workers Promotion, Product e Tagging"]
   R --> W
   A --> V["Aplicação web"]
 ```
 
 Duas coisas neste desenho passam despercebidas com facilidade.
 
-**Nada espera pelo job de migração.** Na primeira vez, os serviços rodam ao lado dele enquanto ele cria os índices.
-[Migração do banco de dados](/pt-BR/services/db-migration) explica o que pode acontecer nesse momento.
+**Quase tudo espera pelo job de migração.** Se ele falha, nem as APIs nem os workers iniciam. Isso é de propósito. Um
+programa que encontra o banco preparado pela metade falharia mais tarde, e de um jeito menos claro.
 
 **A Promotion API espera pelo RabbitMQ e nunca o usa.** Ela só grava no MongoDB, e quem anuncia é o Promotion worker. A
 referência não faz mal, mas, se o RabbitMQ não sobe, a Promotion API também não inicia.

@@ -47,12 +47,14 @@ todos num [painel](#dashboard). [aspire.dev](https://aspire.dev/). Veja [Rode co
 
 ### Entrega pelo menos uma vez (At-least-once delivery) {#at-least-once-delivery}
 A promessa de que uma mensagem chega uma ou mais vezes, nunca zero. Pode haver duplicatas, então os handlers precisam
-saber lidar com elas. Neste projeto: não existe essa promessa, porque uma mensagem pode se perder. Veja
-[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging).
+saber lidar com elas. Neste projeto: o Promotion worker envia assim, porque tenta de novo até o RabbitMQ estar com a
+mensagem e a promoção estar marcada. Do RabbitMQ até um worker não existe essa promessa. Veja
+[O outbox](/pt-BR/beyond/outbox).
 
 ### Entrega no máximo uma vez (At-most-once delivery) {#at-most-once-delivery}
-Uma mensagem chega uma vez ou não chega. Neste projeto: toda mensagem viaja assim, porque nenhuma mensagem perdida é
-enviada de novo. Veja [Mensagens perdidas](/pt-BR/operations/lost-messages).
+Uma mensagem chega uma vez ou não chega. Neste projeto: o caminho do RabbitMQ até cada programa funciona assim, porque
+uma mensagem que um programa perdeu ou não conseguiu tratar não é entregue de novo. Veja
+[Mensagens perdidas](/pt-BR/operations/lost-messages).
 
 ### Autenticação e autorização (Authentication and authorization) {#authentication-and-authorization}
 A autenticação descobre quem está pedindo. A autorização decide se essa pessoa pode fazer o que pede. Neste projeto: o
@@ -205,9 +207,9 @@ O lugar do RabbitMQ onde os programas entregam mensagens. Ela copia cada uma par
 Neste projeto: `promotion` e `product`. Veja [Mensageria com RabbitMQ](/pt-BR/concepts/messaging).
 
 ### Fila exclusiva (Exclusive queue) {#exclusive-queue}
-Uma fila que pertence a uma conexão e é apagada quando essa conexão fecha. Neste projeto: todas as filas são exclusivas, e
-por isso um programa parado perde as mensagens enviadas enquanto está fora.
-[RabbitMQ](https://www.rabbitmq.com/docs/queues#exclusive-queues). Veja
+Uma fila que pertence a uma conexão e é apagada quando essa conexão fecha. Neste projeto: todas as filas são exclusivas,
+e por isso um programa parado perde as mensagens enviadas enquanto está fora, e uma segunda cópia de um programa não
+consegue iniciar. [RabbitMQ](https://www.rabbitmq.com/docs/queues#exclusive-queues). Veja
 [Mensagens perdidas](/pt-BR/operations/lost-messages).
 
 ## F {#f}
@@ -383,7 +385,7 @@ Neste projeto: não é usada, então a última escrita vence.
 
 ### Outbox {#outbox}
 Uma lista de mensagens ainda por enviar, salva junto com a mudança que elas anunciam. Assim, uma queda entre salvar e
-enviar não perde nada. Neste projeto: não existe.
+enviar não perde nada. Neste projeto: não existe, embora as promoções com as suas marcas funcionem quase como um.
 [microservices.io](https://microservices.io/patterns/data/transactional-outbox.html). Veja
 [O outbox](/pt-BR/beyond/outbox).
 
@@ -438,9 +440,10 @@ Uma etiqueta que pertence a uma oferta, Save ou Flash Deal. O Tagging worker a p
 Um programa que envia mensagens. Neste projeto: os três workers. Veja [Mensagens](/pt-BR/reference/messages).
 
 ### Confirmação ao publicador (Publisher confirm) {#publisher-confirm}
-A resposta do broker a um publicador, dizendo que recebeu uma mensagem. Neste projeto: não está ligada.
+A resposta do broker a um publicador, dizendo que recebeu uma mensagem. Neste projeto: está ligada, então o envio falha
+quando o RabbitMQ não aceita a mensagem. Uma mensagem que nenhuma fila quis também é confirmada.
 [RabbitMQ](https://www.rabbitmq.com/docs/confirms#publisher-confirms). Veja
-[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging).
+[O código de mensageria](/pt-BR/services/messaging-library).
 
 ## Q {#q}
 

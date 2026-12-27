@@ -106,8 +106,8 @@ A request can be well formed and still break a rule of the shop. Then the answer
 ```
 
 Every such refusal is a 400, also "not found" and "already exists", for which many APIs would use 404 and 409. Read
-`reason` to tell them apart. The content type is `application/json`. Prices and dates inside `reason` are written in the
-server's language settings.
+`reason` to tell them apart. The content type is `application/problem+json`, but the field names are not the ones of
+that standard. Prices and dates inside `reason` are written in the server's language settings.
 
 ### When something breaks
 
@@ -164,7 +164,7 @@ the five, also a successful one. The 503 is real Problem Details, with the title
 | `stockcode` | Not empty, 2 to 10 characters |
 | `name` | Not empty, 2 to 50 characters |
 | `description` | Not empty, 2 to 2,000 characters |
-| `image` | None. Any text is accepted, even none at all. |
+| `image` | Not empty. Otherwise any text is accepted. |
 | `price` | Greater than 0 |
 
 | Status | `reason` |
@@ -174,9 +174,10 @@ the five, also a successful one. The 503 is real Problem Details, with the title
 
 Afterwards, all open storefront pages are told to refresh.
 
-::: warning Always send an image
-If `image` is missing, the product is saved with none. The GraphQL schema promises that `image` is never `null`, so one
-such product makes the whole product list fail for every query that asks for images. The storefront's query does.
+::: details Why an image is required
+The GraphQL schema promises that `image` is never `null`. One product without it would make the whole product list fail
+for every query that asks for images, and the storefront's query does. The API cannot check more than that. If the web
+app has no picture with that name, the product is saved and the storefront shows a broken image.
 :::
 
 ### POST /products/update
@@ -234,7 +235,7 @@ still 200. `Save` and `FlashDeal` cannot be removed here, because they belong to
 | Field | Rules |
 |---|---|
 | `stockcode` | Not empty, 2 to 10 characters |
-| `promotionalPrice` | Greater than 0. It is **not** compared with the product's price. |
+| `promotionalPrice` | Greater than 0. Also below the regular price, which the shop's rules check. |
 | `startDateUtc` | None. A time in the past means "start now". |
 | `endDateUtc` | In the future: `'End Date Utc' must be in the future.` Also later than the start: `'end Date Utc' must be greater than '...'.` |
 
@@ -245,16 +246,18 @@ The shop's rules are checked in this order:
 | 400 | `Promotion {id} overlaps with new promotion for product MG-002 from {start} to {end}.` |
 | 400 | `The product MG-099 was not found.` |
 | 400 | `Product MG-001 is already on sale at 18.9 (regular price 20.5). Schedule the new promotion after the current sale ends.` |
+| 400 | `The promotional price 21 of product MG-001 must be lower than its regular price 20.5.` |
 | 200 | No body |
 
 - `{id}` is the promotion that is already there. `{start}` and `{end}` are the dates of the new one.
 - Two promotions overlap if they share any moment. One may start exactly when the other ends. Promotions that are over
   count too, so a start far in the past, or a missing one, can collide with an old promotion.
 - The third refusal applies only to a promotion that would start right away.
+- In the last one, the regular price of a product on sale is its `wasPrice`.
 
 A 200 means the promotion is saved. The price changes later, when the
-[Promotion worker](/services/promotion-worker) finds it. If the promotional price is not below the price at that
-moment, the workers refuse the promotion and only their logs say so.
+[Promotion worker](/services/promotion-worker) finds it. An admin can lower the regular price before that. If it is then
+no longer above the promotional price, the workers refuse the promotion, and only their logs say so.
 
 ### POST /promotions/stop
 
@@ -304,7 +307,12 @@ worker announced a change. It says only that something is different. The page th
 [The products hub](/services/api/live-updates).
 
 ::: details Calling the endpoints from a file
-The repository has two `.http` files, `ProductDetails.Api.http` and `ProductDetails.Promotion.Api.http`. They come from
-the project template and call an address that does not exist here, so they answer 404. Use `/swagger`, or the commands
-in [Try it out](/run/try-it).
+The repository has two `.http` files. Visual Studio, Rider and the REST Client extension for Visual Studio Code can send
+the requests in them, one click for each.
+
+- [`ProductDetails.Api.http`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Api/ProductDetails.Api.http)
+  asks for the products with a GraphQL query. It needs no token.
+- [`ProductDetails.Promotion.Api.http`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Promotion.Api/ProductDetails.Promotion.Api.http)
+  creates a promotion for `MG-001`. Put the token from [`POST /auth/login`](#post-auth-login) in the line that starts
+  with `@Token`, and choose dates that are not over. Don't commit the file with your token in it.
 :::

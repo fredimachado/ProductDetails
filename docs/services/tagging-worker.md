@@ -71,6 +71,12 @@ if (request.PromotionalPrice >= request.Price)
 var productTag = await _tagRepository.GetByStockcodeAsync(request.Stockcode, cancellationToken)
     ?? new ProductTag(request.Stockcode, []);
 
+// The scheduler can publish the same promotion twice.
+if (productTag.Tags.Any(tag => tag.PromotionId == request.PromotionId))
+{
+    return;
+}
+
 productTag.AddSaveTag(request.PromotionId, request.Price, request.PromotionalPrice);
 
 if (request.EndDate.Subtract(DateTimeOffset.UtcNow).Days <= FlashDealDurationInDays)
@@ -86,10 +92,12 @@ Source: [`AddPromotionTagsCommand.cs`](https://github.com/fredimachado/ProductDe
 1. **Check the prices.** A "sale" that is not cheaper is refused. The Product worker refuses the same promotion with its
    own check, so neither price nor tags change.
 2. **Load the tags**, or start an empty list.
-3. **Add the saving**: regular price minus sale price, both from the message. The worker does not read the product at
+3. **Stop here if the tags are already on.** The Promotion worker can publish the same promotion again when it could not
+   write down that it had. The second message must not add a second sticker.
+4. **Add the saving**: regular price minus sale price, both from the message. The worker does not read the product at
    all.
-4. **Add Flash Deal** if the sale is short.
-5. **Save.**
+5. **Add Flash Deal** if the sale is short.
+6. **Save.**
 
 ### What counts as a flash deal
 
@@ -152,16 +160,16 @@ what happened. It is not a history, because the next sale replaces it. For a rea
 its own. [Add a message and a consumer](/contributing/add-a-message) builds a small one for prices.
 
 ::: details Deeper: when a product gets two Save badges
-The worker adds a tag without looking whether one is there. Normally that is safe, because only one sale at a time
-reaches it. Three cases break that:
+The worker looks for tags of the **same** promotion before it adds any. It does not look for a **Save** tag of another
+one. Normally that is enough, because only one sale at a time reaches it. Two cases break that:
 
-- The same "has begun" message arrives twice, for example because somebody published it again by hand.
 - Two overlapping promotions got past the check in the [Promotion API](/services/promotion-api) at the same instant.
-- The message that ends a sale never reached this worker. The old **Save** tag is then still on when the next sale begins.
+- The message that ends a sale never reached this worker. The old **Save** tag is then still on when the next sale
+  begins.
 
 The list then holds two **Save** tags that are both on, and the storefront shows both badges. The API computes the
-amount from the current prices, so they even show the same number. For a repeated message, the end of the sale switches
-off both, because both carry its number. A tag left over from an earlier sale stays on.
+amount from the current prices, so they even show the same number. When the running sale ends, only the tag with its
+number goes off. The other one stays on.
 :::
 
 ::: details Deeper: it does not check that the product exists

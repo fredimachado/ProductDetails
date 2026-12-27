@@ -32,14 +32,8 @@ internal class RabbitMqConsumerService(
     {
         foreach (var handler in _messageSubscriber.Handlers)
         {
-            try
-            {
-                await SubscribeAsync(handler.Key, handler.Value, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "There was an error while subscribing to RabbitMQ.");
-            }
+            // A failure stops the host: a service that runs without its messages looks healthy and does nothing.
+            await SubscribeAsync(handler.Key, handler.Value, cancellationToken);
         }
     }
 
@@ -87,13 +81,8 @@ internal class RabbitMqConsumerService(
                 var messageId = args.BasicProperties.MessageId;
                 var correlationId = args.BasicProperties.CorrelationId;
                 var timestamp = args.BasicProperties.Timestamp.UnixTime;
-                var message = JsonSerializer.Deserialize(args.Body.Span, type);
-
-                if (message is null)
-                {
-                    _logger.LogWarning("Received an empty message.");
-                    return;
-                }
+                var message = JsonSerializer.Deserialize(args.Body.Span, type)
+                    ?? throw new JsonException("The message is empty.");
 
                 _logger.LogInformation("Received {MessageType} Message: {@Message}", message.GetType().Name, message);
 

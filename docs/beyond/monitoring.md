@@ -48,7 +48,7 @@ The Promotion worker looks every few seconds, so two minutes is generous. One ha
 that waits because the product is still on sale from an earlier one.
 
 Then the promotions that count as published but whose product knows nothing about them. That is a lost start message,
-or a sale that the Product worker refused, for example because its price was not below the regular one:
+or a sale that the Product worker refused, for example because the regular price was lowered in the meantime:
 
 ```js
 db.Promotions.aggregate([
@@ -90,7 +90,8 @@ RabbitMQ knows, and it is the only one that does. While everything runs, there a
 | `productdetails-api/` | 1 |
 
 Because the queues disappear with their program, the alarm sign today is a **missing** queue, not a long one. A worker
-that is running but was refused its queue looks fine from outside and is found only this way. After the change to
+that can't create its queues stops at startup, so you notice that one anyway. A worker that has lost its connection and
+keeps trying to get it back looks fine from outside, and is found only this way. After the change to
 [durable queues](/beyond/durable-messaging) it is the other way round. The queue always exists, and you watch for zero
 consumers, waiting messages and anything in a dead-letter queue.
 
@@ -113,14 +114,15 @@ The log does not record the address of the caller. For that you need the log of 
 
 | Log message | What it means |
 |---|---|
-| `There was an error while subscribing to RabbitMQ.` | This program will not receive one of its messages until it is restarted |
+| `Promotion pass failed. The next one starts in 10s.` | One look at the calendar failed. A single one is harmless. One after another means that no sale begins or ends |
 | `Error while handling message.` | One message was thrown away, and one sale or one sticker is now wrong |
 
-Both are logged as errors, with the exception. The second one names no product. The line "Received ... Message" just
-before it does.
+Both are logged as errors, with the exception. The first comes from the Promotion worker. The second one names no
+product. The line "Received ... Message" just before it does.
 
-Watch for restarts as well. The Promotion worker ends when a pass fails, for example because RabbitMQ is away. If the
-platform starts it again, a single restart is harmless. One every minute means that no sale begins or ends.
+Watch for restarts as well. The Product API, the Product worker and the Tagging worker stop at startup if RabbitMQ
+refuses them a queue. If the platform starts one of them again and again, look for `RESOURCE_LOCKED` in its log. It
+means that another copy still holds the queue.
 
 ## What deserves an alert
 
@@ -130,7 +132,7 @@ look at in the morning.
 | Alert | When | First step |
 |---|---|---|
 | A sale has not ended | Any result for 5 minutes | Repair it as [Lost messages](/operations/lost-messages) shows |
-| A sale has not started | Any result for 5 minutes | Is the Promotion worker running? |
+| A sale has not started | Any result for 5 minutes | Is the Promotion worker running, and do its passes succeed? |
 | A worker's queue is missing | For 2 minutes | Restart that worker |
 | Many failed logins | More than 100 in 10 minutes | Look at the proxy's log, block the address |
 
@@ -157,10 +159,10 @@ the queries stay the better alarm. The measurement helps with the question that 
 
 ## What this project would add first
 
-1. **The two checks for sales,** as a small job that runs every minute and logs an error for each result. It needs no new
-   server and finds most faults.
-2. **A health check for the workers** that fails when a subscription failed, so that the platform restarts an idle
-   worker.
+1. **The two checks for sales,** as a small job that runs every minute and logs an error for each result. It needs no
+   new server and finds most faults.
+2. **A health check for the workers** that fails when a worker has no connection to RabbitMQ or when several passes in a
+   row have failed.
 3. **A place to send logs and measurements,** with the four alerts above.
 
 <div class="deeper">

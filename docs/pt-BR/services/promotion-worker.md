@@ -3,14 +3,14 @@
 ::: tip Em resumo
 O Promotion worker é o relógio da loja. A cada dez segundos ele lê as promoções gravadas, anuncia as que terminaram e
 depois as que começaram. Ele mesmo não muda nenhum preço nem etiqueta. Esta página percorre uma passada e olha de perto
-uma decisão dela: o worker marca uma promoção como anunciada antes de enviar o anúncio.
+uma decisão dela: o worker envia o anúncio primeiro e só depois marca a promoção como anunciada.
 :::
 
 ## A pessoa que confere o calendário {#the-person-who-checks-the-calendar}
 
 Na loja de música, alguém passa pelo calendário de ofertas a cada dez segundos com um lápis na mão. Duas perguntas,
-sempre na mesma ordem. Alguma oferta terminou? Então risca a linha e avisa: "a oferta do cabo acabou". Alguma oferta
-começou? Então marca como iniciada e avisa: "o cabo está em oferta".
+sempre na mesma ordem. Alguma oferta terminou? Então avisa "a oferta do cabo acabou" e risca a linha. Alguma oferta
+começou? Então avisa "o cabo está em oferta" e marca como iniciada.
 
 Essa pessoa nunca toca em uma prateleira. Os colegas com a impressora de etiquetas e com os adesivos ouvem o aviso e
 fazem a parte deles. São o [Product worker](/pt-BR/services/product-worker) e o
@@ -27,14 +27,22 @@ O worker é um pequeno programa sem endereços web. A vida dele é este laço, d
 ```csharp
 while (!stoppingToken.IsCancellationRequested)
 {
-    await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+    try
+    {
+        await scheduler.RunAsync(timeProvider.GetUtcNow(), stoppingToken);
+    }
+    catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
+    {
+        logger.LogError(exception, "Promotion pass failed. The next one starts in {Frequency}s.",
+            fetchFrequencyInSeconds);
+    }
 
     await Task.Delay(fetchFrequencyInSeconds * 1000, stoppingToken);
 }
 ```
 
 Uma passada, uma pausa, a próxima passada. A pausa começa quando a passada termina, então duas passadas nunca rodam ao
-mesmo tempo em um mesmo worker.
+mesmo tempo em um mesmo worker. Uma passada que falha vai para o log, e o laço continua.
 
 A duração da pausa é a configuração `FetchFrequencyInSeconds`:
 
@@ -56,17 +64,10 @@ momento.
 
 ```mermaid
 flowchart TB
-  S["Começa uma passada"] --> E["Carrega as promoções anunciadas e ainda não encerradas"]
-  E --> E1{"A hora do fim já passou?"}
-  E1 -- "sim" --> E2["Marca como encerrada, depois publica ProductPromotionExpiredMessage"]
-  E1 -- "não" --> U
-  E2 --> U["Carrega as promoções ainda não anunciadas"]
-  U --> U1{"Agora está entre o início e o fim?"}
-  U1 -- "não" --> P["Pausa"]
-  U1 -- "sim" --> U2{"O produto existe e não está em oferta?"}
-  U2 -- "não" --> P
-  U2 -- "sim" --> U3["Marca como anunciada, depois publica ProductPromotionMessage"]
-  U3 --> P
+  S["Começa uma passada"] --> E{"Uma promoção anunciada terminou?"}
+  E -- "sim" --> E2["Publica ProductPromotionExpiredMessage, depois marca como encerrada"]
+  E -- "não" --> U["Segue com as promoções ainda não anunciadas"]
+  E2 --> U
 ```
 
 ### Primeiro, o que terminou {#first-what-has-ended}
@@ -75,8 +76,8 @@ flowchart TB
 foreach (var promotion in applied.Where(p => p.HasEndedAt(nowUtc)))
 {
     // ...
-    await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
     await publisher.Publish(new ProductPromotionExpiredMessage(promotion.PromotionId!, promotion.Stockcode));
+    await promotionRepository.SetPublishedExpiryAsync(promotion.PromotionId!, cancellationToken);
 }
 ```
 
@@ -84,13 +85,39 @@ Uma oferta que chegou ao fim e uma que um admin parou são iguais aqui. Nas duas
 
 ### Depois, o que começou {#then-what-has-begun}
 
-Uma promoção está na hora quando o momento atual cai dentro do período dela:
-`StartDateUtc <= nowUtc && nowUtc < EndDateUtc`. Para cada uma, o worker carrega o produto e confere duas coisas.
+Uma promoção está na hora quando o início dela já chegou: `StartDateUtc <= nowUtc`. Para cada uma, o worker carrega o
+produto e faz quatro perguntas, nesta ordem.
 
-**O produto existe?** Se não, ele escreve um aviso no log e segue em frente. Ele pergunta de novo a cada passada, então o
-aviso se repete até o período da promoção acabar.
+```mermaid
+flowchart TB
+  A{"O produto existe?"} -- "sim" --> B{"A oferta dela já está no produto?"}
+  A -- "não" --> W["Avisa e pula"]
+  B -- "sim" --> M["Só marca como anunciada"]
+  B -- "não" --> C{"O período acabou, ou há outra oferta?"}
+  C -- "sim" --> N["Pula nesta passada"]
+  C -- "não" --> P["Publica ProductPromotionMessage, depois marca como anunciada"]
+```
 
-**O produto já está em oferta?** Nesse caso a promoção espera:
+**O produto existe?** Se não, ele escreve um aviso no log e segue em frente. Ele pergunta de novo a cada passada, então
+o aviso se repete enquanto o produto não existir.
+
+**A oferta desta promoção já está no produto?** Então uma passada anterior a anunciou e não conseguiu gravar a marca. O
+worker grava a marca agora e não envia nada:
+
+```csharp
+// An earlier pass published it and failed to mark it. Without the mark, the sale would never expire.
+if (product.PromotionId == promotion.PromotionId)
+{
+    await promotionRepository.SetPublishedDateAsync(promotion.PromotionId!, cancellationToken);
+    continue;
+}
+```
+
+**O período da promoção já acabou?** Então ela foi perdida, e o worker a pula. Esta pergunta vem depois da anterior de
+propósito. Uma oferta que está no produto precisa da marca mesmo quando o tempo dela já passou, porque a primeira metade
+de uma passada só olha promoções marcadas.
+
+**Há outra oferta no produto?** Nesse caso a promoção espera:
 
 ```csharp
 if (product.WasPrice is not null)
@@ -109,9 +136,9 @@ intervalo, os visitantes veem o preço normal por cerca de dez segundos.
 Sem a espera, os dois anúncios estariam a caminho ao mesmo tempo. O Product worker recusaria a B, porque não empilha
 ofertas, enquanto o Tagging worker acrescentaria o selo da B.
 
-Se o produto está livre, o worker marca a promoção e publica `ProductPromotionMessage`. A mensagem leva o preço normal
-que o worker acabou de ler, o preço de oferta e a hora do fim, então o Tagging worker consegue calcular a economia sem
-ler o produto.
+Se o produto está livre, o worker publica `ProductPromotionMessage` e depois marca a promoção. A mensagem leva o preço
+normal que o worker acabou de ler, o preço de oferta e a hora do fim, então o Tagging worker consegue calcular a
+economia sem ler o produto.
 
 ## Dois campos que lembram {#two-fields-that-remember}
 
@@ -129,41 +156,56 @@ encerramentos atrasados e depois os inícios que ainda estão dentro do período
 Um caso é deixado de lado de propósito. Se uma oferta foi planejada das 14:00 às 15:00 e o worker ficou parado das 13:00
 às 16:00, a oferta nunca acontece. Anunciá-la às 16:00 colocaria na prateleira um preço que já deveria ter saído.
 
-## Primeiro marca, depois publica {#mark-first-then-publish}
+## Primeiro publica, depois marca {#publish-first-then-mark}
 
-Olhe de novo a ordem das duas linhas: `SetPublishedDateAsync`, depois `Publish`. A marca vai para o MongoDB e a mensagem
-vai para o RabbitMQ. São dois sistemas, e nada faz os dois passos darem certo ou errado juntos. Se o programa para entre
-eles, ou se o RabbitMQ está fora do ar, a promoção fica marcada e ninguém foi avisado. Nenhuma passada posterior conserta
-isso, porque a marca diz que o trabalho está feito.
+Olhe de novo a ordem das duas linhas: `Publish`, depois `SetPublishedDateAsync`. A mensagem vai para o RabbitMQ e a
+marca vai para o MongoDB. São dois sistemas, e nada faz os dois passos darem certo ou errado juntos. Então a ordem
+decide o que acontece quando só o primeiro funciona:
 
-Inverter as linhas não eliminaria a brecha. Mudaria o que cai nela:
-
-| Ordem | Se quebrar no meio | O que a loja mostra |
+| Ordem | Se quebrar no meio | O que acontece depois |
 |---|---|---|
-| Marcar, depois publicar (este projeto) | A mensagem nunca é enviada | A oferta não começa, ou não termina |
-| Publicar, depois marcar | A mensagem saiu, a marca falta | A próxima passada repete um fim, o que é inofensivo. No caso de um início, ela encontra o produto já em oferta e espera. Sem a marca, essa oferta nunca termina |
+| Publicar, depois marcar (este projeto) | A mensagem saiu, a marca falta | A próxima passada publica de novo, ou encontra a oferta no produto e só grava a marca |
+| Marcar, depois publicar | A marca está gravada, ninguém foi avisado | Nada. A marca diz que o trabalho está feito, então a oferta não começa, ou não termina |
 
-A primeira se chama entrega **no máximo uma vez** (at most once): uma mensagem é enviada uma vez ou nenhuma. Sistemas de
-verdade quase sempre escolhem o contrário, **pelo menos uma vez** (at least once), e preparam cada parte para lidar com
-uma repetição. Neste projeto isso inclui a checagem de "já está em oferta", que teria de reconhecer a oferta da própria
-promoção. [O outbox](/pt-BR/beyond/outbox) mostra como, e
-[Mensagens perdidas](/pt-BR/operations/lost-messages), como consertar uma promoção que caiu na brecha.
+Se a própria publicação falha, porque o RabbitMQ está fora do ar, nenhuma marca é gravada. A próxima passada encontra a
+promoção como estava e tenta de novo.
+
+Isso se chama entrega **pelo menos uma vez** (at least once): uma mensagem é enviada uma vez, ou mais de uma, até quem
+envia saber que ela saiu. O worker sabe porque o [`Publish`](/pt-BR/services/messaging-library#publishing-a-message) só
+retorna quando o RabbitMQ confirmou a mensagem. O preço dessa escolha é que uma mensagem pode chegar duas vezes, então
+os handlers precisam lidar com isso. Um fim repetido não encontra mais nada para desfazer. Um início repetido é recusado
+pelo Product worker, e o Tagging worker vê que o produto já tem as etiquetas da promoção.
+
+Há um limite. A confirmação vem do RabbitMQ, não dos workers. Se o Product worker está parado nesse momento, ele não tem
+fila, e o RabbitMQ descarta a cópia dele de uma mensagem que acabou de confirmar. A promoção fica marcada, e nenhuma
+passada posterior envia a mensagem de novo. [Mensagens perdidas](/pt-BR/operations/lost-messages) mostra como perceber e
+consertar isso.
 
 ## Quando uma passada falha {#when-a-pass-fails}
 
-O laço não tem `try`. Se o MongoDB não responde, ou se o RabbitMQ está fora do ar na hora de publicar, o erro sai do laço.
-No .NET, um erro que escapa de um serviço em segundo plano
-[para o programa inteiro](https://learn.microsoft.com/dotnet/core/compatibility/core-libraries/6.0/hosting-exception-handling)
-por padrão, e é isso que acontece aqui. O worker termina, e alguém precisa iniciá-lo de novo no painel do Aspire.
+Duas coisas podem fazer uma passada falhar: o MongoDB não responde, ou o RabbitMQ está fora do ar na hora de publicar. O
+erro encerra aquela passada. O `catch` do laço o escreve no log, junto com esta linha:
 
-Há um lado bom: um programa parado é mais fácil de notar do que um que, em silêncio, não faz nada. O lado ruim é que
-alguns segundos de reinício do RabbitMQ bastam para que nenhuma oferta comece nem termine mais, se uma promoção vencer
-nesses segundos. [O que acontece quando uma parte falha](/pt-BR/operations/failures) passa por cada caso.
+```text
+Promotion pass failed. The next one starts in 10s.
+```
+
+Tudo o que a passada tinha terminado está marcado. O resto continua sem marca, então a próxima passada retoma dali.
+Ninguém precisa reiniciar o worker, e uma oferta que estava na hora começa ou termina um pouco mais tarde.
+
+O `catch` faz diferença. No .NET, um erro que escapa de um serviço em segundo plano
+[para o programa inteiro](https://learn.microsoft.com/dotnet/core/compatibility/core-libraries/6.0/hosting-exception-handling)
+por padrão. Aí alguns segundos de reinício do RabbitMQ bastariam para que nenhuma oferta começasse nem terminasse mais.
+
+Ele também tem um preço. Um worker em que toda passada falha continua rodando, e no painel ele parece igual a um que
+funciona. Por isso, fique de olho nessa linha no log.
+[O que acontece quando uma parte falha](/pt-BR/operations/failures) passa por cada caso.
 
 ::: details Mais fundo: rode só um
 Duas cópias deste worker leriam a mesma promoção como "não anunciada" e as duas a anunciariam. Marcar é uma atualização
-simples, que não confere se a marca já está lá. O RabbitMQ também não as impediria, porque este worker só envia e não tem
-fila. [Mais de uma instância](/pt-BR/beyond/scaling) mostra como fazer exatamente uma cópia vencer.
+simples, que não confere se a marca já está lá. O RabbitMQ também não as impediria, porque este worker só envia e não
+tem fila. Quem recebe lida com a repetição, então a segunda cópia não causa estrago visível nem faz trabalho útil.
+[Mais de uma instância](/pt-BR/beyond/scaling) mostra como fazer exatamente uma cópia vencer.
 :::
 
 ::: details Mais fundo: iniciar sem o Aspire

@@ -159,9 +159,9 @@ A página não tem uma lista de promoções, porque nenhuma das APIs oferece uma
 - **On sale now** não consegue mostrar quando uma oferta termina, nem uma promoção que foi salva e espera a sua vez.
 
 O formulário confere três coisas antes de enviar: há um produto escolhido, o preço é menor que o atual e o fim está no
-futuro. A verificação do preço merece atenção, porque a Promotion API não a faz. Um preço promocional acima do normal,
-enviado sem este formulário, é aceito e falha mais tarde, nos workers. Veja
-[Promotion API](/pt-BR/services/promotion-api).
+futuro. A [Promotion API](/pt-BR/services/promotion-api) confere de novo o preço e o fim. A verificação do formulário
+poupa uma viagem e responde na hora. A da API é a que vale, porque uma requisição também pode ser enviada sem este
+formulário.
 
 Uma promoção sempre começa agora:
 

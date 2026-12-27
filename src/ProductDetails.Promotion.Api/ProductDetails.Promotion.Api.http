@@ -1,6 +1,16 @@
 @ProductDetails.Promotion.Api_HostAddress = http://localhost:5110
+# The token in the answer of POST http://localhost:5076/auth/login
+@Token = paste-it-here
 
-GET {{ProductDetails.Promotion.Api_HostAddress}}/weatherforecast/
-Accept: application/json
+POST {{ProductDetails.Promotion.Api_HostAddress}}/promotions
+Authorization: Bearer {{Token}}
+Content-Type: application/json
+
+{
+  "stockcode": "MG-001",
+  "promotionalPrice": 9.99,
+  "startDateUtc": "2027-01-01T00:00:00Z",
+  "endDateUtc": "2027-01-08T00:00:00Z"
+}
 
 ###

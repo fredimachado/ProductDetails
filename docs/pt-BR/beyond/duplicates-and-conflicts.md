@@ -22,44 +22,48 @@ Isto é o que cada handler faz hoje se a sua mensagem chega uma segunda vez:
 | Mensagem | Handler | Na segunda vez |
 |---|---|---|
 | Início | Product worker | Lança `ProductAlreadyOnSaleException`. O preço está certo. |
-| Início | Tagging worker | Acrescenta uma segunda etiqueta **Save**, e uma segunda **Flash Deal** se havia uma. |
+| Início | Tagging worker | Vê etiquetas desta promoção e retorna. Nada muda. |
 | Fim | Product worker | Lança `InvalidWasPriceException`. O preço está certo. |
 | Fim | Tagging worker | Não acha nada para desligar e salva as mesmas etiquetas. |
 
-A segunda linha é a que aparece. `AddSaveTag` sempre acrescenta, sem olhar o que já está lá:
+Nenhuma linha termina com um preço errado ou um adesivo em dobro. O Product worker chega lá com um erro, porque
+`SetPromotionalPrice` recusa um produto que já está em oferta. O Tagging worker olha antes:
 
 ```csharp
-internal void AddSaveTag(string promotionId, decimal price, decimal promotionalPrice)
+// The scheduler can publish the same promotion twice.
+if (productTag.Tags.Any(tag => tag.PromotionId == request.PromotionId))
 {
-    var saveAmount = price - promotionalPrice;
-
-    Tags = [.. Tags, new Tag(TagKind.Promotion, TagCategory.Save, promotionId, saveAmount)];
+    return;
 }
 ```
 
-Fonte: [`ProductTag.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Domain/Tags/ProductTag.cs)
+Fonte: [`AddPromotionTagsCommand.cs`](https://github.com/fredimachado/ProductDetails/blob/main/src/ProductDetails.Domain/Tags/Commands/AddPromotionTagsCommand.cs)
 
-A vitrine mostra até duas dessas etiquetas embaixo de um preço, então um visitante veria "Save $3.00" duas vezes. As duas
-somem quando a oferta acaba, porque as etiquetas são desligadas pelo ID da promoção.
+Ele precisa olhar, porque acrescentar uma etiqueta nunca falha. A vitrine mostra até duas etiquetas **Save** embaixo de
+um preço, então sem a verificação um visitante veria "Save $3.00" duas vezes.
 
-Atrasada é pior que repetida. Uma cópia da mensagem de início que chega **depois** do fim da oferta encontra um produto no
-preço normal. Ela começa a oferta de novo, e nada vai encerrá-la.
+Atrasada é pior que repetida. Uma cópia da mensagem de início que chega **depois** do fim da oferta encontra um produto
+no preço normal, sem nenhuma etiqueta ligada daquela promoção. Os dois workers começam a oferta de novo, e nada vai
+encerrá-la.
 
-### Por que isso quase não acontece hoje {#why-it-hardly-happens-today}
+### De onde vem uma repetição {#where-a-repeat-comes-from}
 
 O RabbitMQ entrega uma mensagem de novo quando um consumidor vai embora sem responder. Aqui a fila é apagada nesse mesmo
-momento, então não há segunda entrega. E o Promotion worker marca uma promoção antes de publicá-la, então nunca publica a
-mesma duas vezes.
+momento, então não há segunda entrega. As repetições vêm de quem envia. O Promotion worker publica uma promoção e depois
+a marca. Se a marca falha, a próxima passada publica a mesma promoção de novo. E
+[um segundo Promotion worker](/pt-BR/beyond/scaling) enviaria uma cópia de tudo.
 
-Em outras palavras, o projeto evita duplicatas aceitando mensagens perdidas. As correções de
-[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging) e de [O outbox](/pt-BR/beyond/outbox) invertem isso, e
-[um segundo Promotion worker](/pt-BR/beyond/scaling) faz o mesmo sem querer. As mudanças desta página precisam vir antes.
+Essas cópias não causam estrago, porque o scheduler nunca anuncia um início depois do fim da promoção. Cópias atrasadas
+aparecem com filas que guardam as mensagens enquanto um worker está fora, como em
+[Mensagens que sobrevivem](/pt-BR/beyond/durable-messaging). A verificação de uma oferta que já acabou precisa vir antes
+dessa mudança.
 
 ### Handlers que aceitam uma repetição {#handlers-that-accept-a-repeat}
 
 Um handler é **idempotente** quando rodá-lo duas vezes deixa o mesmo resultado que rodá-lo uma vez
-([Wikipedia](https://en.wikipedia.org/wiki/Idempotence), em inglês). O jeito mais simples é olhar o estado guardado antes
-de mudá-lo. Para o preço, seria assim, num esboço que não está no repositório:
+([Wikipedia](https://en.wikipedia.org/wiki/Idempotence), em inglês). O jeito mais simples é olhar o estado guardado
+antes de mudá-lo, como faz o Tagging worker. Para o preço, a mesma verificação e mais uma para cópias atrasadas ficariam
+assim, num esboço que não está no repositório:
 
 ```csharp
 // Not in the repository.
@@ -76,8 +80,9 @@ if (request.EndDate <= timeProvider.GetUtcNow())
 product.SetPromotionalPrice(request.PromotionalPrice, request.PromotionId);
 ```
 
-`EndDate` já está na mensagem. O comando precisaria levá-la, e o handler precisaria do relógio. O Tagging worker pode
-fazer as mesmas duas verificações, com `Tags.Any(t => t.PromotionId == request.PromotionId)`.
+Com a primeira verificação, uma repetição não deixa mais um erro no log. Para a segunda, `EndDate` já está na mensagem.
+O comando precisaria levá-la, e o handler precisaria do relógio. O Tagging worker também precisa da segunda verificação.
+O comando dele já tem a data.
 
 ::: details O caso que essas duas verificações não pegam
 Mia encerra uma oferta antes da hora, na terça em vez do domingo. O fim muda no banco de dados, mas a mensagem de início
@@ -202,8 +207,8 @@ versão num documento por produto.
 
 ## O que este projeto acrescentaria primeiro {#what-this-project-would-add-first}
 
-1. **As verificações "já aplicada" e "já acabou"** nos dois handlers de início. São poucas linhas cada uma, fáceis de
-   testar com os fakes que existem, e as outras páginas desta parte dependem delas.
+1. **A verificação "já acabou"** nos dois handlers de início, e a "já aplicada" no Product worker. São poucas linhas
+   cada uma, fáceis de testar com os fakes que existem. Filas que guardam as mensagens dependem delas.
 2. **Um `Version` em `Products`,** com uma nova tentativa no Product worker.
 3. **O mesmo em `ProductTags`.**
 

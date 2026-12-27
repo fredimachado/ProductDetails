@@ -158,7 +158,7 @@ cuida das palavras:
 public static string For(TagCategory category, decimal? value) => category switch
 {
     TagCategory.New => "New",
-    TagCategory.Save => $"Save {value:C}",
+    TagCategory.Save => string.Create(CultureInfo.InvariantCulture, $"Save ${value:N2}"),
     TagCategory.BestSeller => "Best Seller",
     TagCategory.FlashDeal => "Flash Deal",
     TagCategory.Clearance => "Clearance",
@@ -166,10 +166,13 @@ public static string For(TagCategory category, decimal? value) => category switc
 };
 ```
 
-`{value:C}` significa "escreva este número como dinheiro", e o .NET usa as configurações regionais da máquina em que
-roda. Em um computador em inglês dos Estados Unidos, o selo diz `Save $1.60`. Em um computador em português do Brasil,
-diz `R$`. Os preços ao lado são escritos pela aplicação web, sempre com cifrão de dólar. Uma loja de verdade guardaria a
-moeda e formataria os dois a partir dela.
+`N2` significa "escreva este número com duas casas decimais e uma vírgula entre os milhares", como em `Save $1,234.50`.
+A aparência de um número depende da **cultura** (culture), o nome que o .NET dá às configurações de idioma e região da
+máquina. Com a cultura do Brasil, o mesmo valor seria `1.234,50`. `CultureInfo.InvariantCulture` é uma cultura neutra,
+igual em todo lugar, então o selo tem a mesma aparência em qualquer servidor.
+
+O cifrão de dólar é texto comum no código. A aplicação web escreve os preços com o mesmo sinal, então os dois combinam.
+Uma loja de verdade guardaria a moeda e formataria os dois a partir dela.
 
 ### A economia é calculada quando você pergunta {#the-saving-is-computed-when-you-ask}
 

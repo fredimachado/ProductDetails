@@ -170,9 +170,10 @@ Um terceiro endereço, `/healthz`, existe em todos os ambientes. Ele não confer
 programa roda.
 
 Nenhum deles pergunta ao MongoDB, então uma API cujo banco sumiu ainda informa que está saudável. Os três workers não
-têm endereços, já que não são servidores web. O único sinal de vida é o processo estar rodando. Para o
-[Promotion worker](/pt-BR/concepts/scheduled-work) isso quase basta, porque ele para quando uma passada falha. Os
-outros dois continuam rodando mesmo que não tenham conseguido assinar as suas filas, e aí o erro no log é o único sinal.
+têm endereços, já que não são servidores web. O único sinal de vida é o processo estar rodando. Isso já diz um pouco. Um
+worker que não consegue assinar as suas filas termina ao iniciar, então um que está rodando está escutando. Não diz que
+o trabalho dá certo. Quando uma passada do [Promotion worker](/pt-BR/concepts/scheduled-work) falha, ou um handler em um
+dos outros dois, o programa escreve um erro no log e segue em frente. Nos workers, vigie os erros além do processo.
 
 Separar as duas perguntas é útil em geral. "Ele consegue responder?" decide se um programa deve ser reiniciado. "Ele
 consegue fazer o trabalho dele?" decide se deve receber visitantes. Reiniciar uma API porque o banco dela caiu não ajuda

@@ -42,6 +42,12 @@ public sealed class CreatePromotionCommandHandler(
             throw new ProductAlreadyOnSaleException(request.Stockcode, product.Price, wasPrice);
         }
 
+        var regularPrice = product.WasPrice ?? product.Price;
+        if (request.PromotionalPrice >= regularPrice)
+        {
+            throw new PromotionalPriceTooHighException(request.Stockcode, request.PromotionalPrice, regularPrice);
+        }
+
         var promotion = new Promotion(request.Stockcode, request.PromotionalPrice, request.StartDateUtc, request.EndDateUtc);
 
         await _promotionRepository.InsertAsync(promotion, cancellationToken);

@@ -139,8 +139,9 @@ Não há um campo de status. Os dois últimos campos e o relógio dizem em que p
 | uma data | `null` | O começo foi anunciado. A oferta deveria estar valendo. |
 | uma data | `true` | O fim foi anunciado. Acabou. |
 
-"Anunciado" significa que o campo foi gravado logo antes de a mensagem ser enviada. Isso não prova que o preço mudou.
-[Mensagens perdidas](/pt-BR/operations/lost-messages) trata dessa diferença.
+"Anunciado" significa que o RabbitMQ já tinha confirmado a mensagem quando o campo foi gravado. Isso não prova que um
+worker recebeu a mensagem nem que o preço mudou. [Mensagens perdidas](/pt-BR/operations/lost-messages) trata dessa
+diferença. Se a mensagem saiu e o campo não pôde ser gravado, a passada seguinte resolve.
 
 Índice: só `_id`. Uma migração já criou um índice único em `Stockcode`, e outra mais tarde o removeu. Veja
 [Migração do banco de dados](/pt-BR/services/db-migration).

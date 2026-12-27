@@ -1,3 +1,4 @@
+using System.Globalization;
 using FluentAssertions;
 using ProductDetails.Api.GraphQL.Products;
 using ProductDetails.Api.GraphQL.ProductTags;
@@ -18,6 +19,21 @@ public class TagTextTests
         var tag = tags.Should().ContainSingle().Subject;
         tag.Value.Should().Be(40m);
         tag.Text.Should().Contain("40");
+    }
+
+    [Fact]
+    public void SaveTag_IgnoresTheCultureOfTheServer()
+    {
+        var before = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("pt-BR");
+        try
+        {
+            TagText.For(TagCategory.Save, 1234.5m).Should().Be("Save $1,234.50");
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = before;
+        }
     }
 
     [Fact]

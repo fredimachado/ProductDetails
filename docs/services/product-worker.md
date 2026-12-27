@@ -97,12 +97,14 @@ The first check protects the regular price. Say the strings cost $12 and are on 
 store $9 as the "was price". When it ended, the strings would cost $9 for good, and nobody could tell what they used to
 cost.
 
-It also makes a repeated message harmless. If the same "has begun" message came twice, the second one would find the
-product on sale and be refused.
+It also makes a repeated message harmless. The Promotion worker marks a promotion after RabbitMQ has the message. If
+that mark fails, its next pass can publish the promotion again. The second message then finds the product on sale and is
+refused.
 
-Before a message is sent, the Promotion API and the Promotion worker already look whether the product exists and whether
-it is on sale. Neither compares the two prices. This worker still checks all three, because time passes in between. The
-product in the database when the message arrives is what counts, not the product as it was when somebody filled in a form.
+Before a message is sent, others have already looked. The Promotion API checks that the product exists, is not on sale
+and costs more than the sale price. The Promotion worker checks the first two again. This worker still checks all three,
+because time passes in between. The product in the database when the message arrives is what counts, not the product as
+it was when somebody filled in a form.
 
 ::: details The regular price in the message is not used
 The message carries `Price`, the regular price at the time of the announcement. The command takes it over, and its

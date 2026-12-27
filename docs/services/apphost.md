@@ -42,10 +42,12 @@ packaged program that Docker runs in isolation. Aspire 17.0.0 picks the images `
 A **parameter** is a value the AppHost needs from outside. There are two in the code:
 
 ```csharp
+// Optional: unset => both APIs start read-only (login 503, admin tokens rejected). Set it locally with
+// aspire secret set Parameters:admin-password <pw>
 var adminPassword = builder.AddParameter("admin-password", secret: true)
     .AsOptional();
 
-// Generated on the first run and kept in the AppHost user secrets, so tokens survive restarts.
+// Generated on the first run and kept in Aspire's secret store for this AppHost, so tokens survive restarts.
 var adminJwtSigningKey = builder.AddParameter("admin-jwt-signing-key",
     new GenerateParameterDefault { MinLength = 32, Special = false }, secret: true, persist: true);
 ```
@@ -64,8 +66,8 @@ AppHost:
 aspire secret set Parameters:admin-password "<admin password>"
 ```
 
-The comment in the code speaks of user secrets, .NET's own store. Aspire copies those once, on the first start, and uses
-only its own file from then on. After that, `dotnet user-secrets` has no effect here.
+If you have used `dotnet user-secrets`, .NET's own store, for this project before: Aspire copies those values once, on
+the first start, and uses only its own file from then on. After that, `dotnet user-secrets` has no effect here.
 
 `secret: true` hides the value in the dashboard.
 
@@ -88,6 +90,7 @@ Each .NET program is one entry. This is the Product API:
 var api = builder.AddDotnetProject("productdetails-api", "../ProductDetails.Api/ProductDetails.Api.csproj")
     .WithExternalHttpEndpoints()
     .WithReferenceWait(mongoDb)
+    .WaitForCompletion(dbMigration)
     .WithReferenceWait(rabbitMq)
     .WithEnvironment("ADMIN_PASSWORD", adminPassword)
     .WithEnvironment("ADMIN_JWT_SIGNING_KEY", adminJwtSigningKey);
@@ -109,6 +112,8 @@ Source: [`ResourceBuilderExtensions.cs`](https://github.com/fredimachado/Product
   code finds it as `ConnectionStrings:MongoDb`. It wins over the value in the program's own `appsettings.json`.
 - **`WaitFor`** holds the program back until the store is ready. The MongoDB and RabbitMQ resources come with health
   checks, so "ready" means that the server answered, not only that its container started.
+- **`WaitForCompletion`** is part of Aspire. It holds the program back until the [migration job](/services/db-migration)
+  has ended without an error, so that nobody uses the database before its indexes exist.
 
 `WithExternalHttpEndpoints` marks the two APIs as reachable from outside. It matters only when the AppHost is used to
 publish the project, which this repository does not do.
@@ -118,27 +123,27 @@ publish the project, which this repository does not do.
 | Resource | Waits for | Also receives |
 |---|---|---|
 | `productdetails-dbmigration` | MongoDB | |
-| `productdetails-api` | MongoDB, RabbitMQ | Admin password, signing key |
-| `productdetails-promotion-api` | MongoDB, RabbitMQ | Admin password, signing key |
-| `productdetails-promotion-worker` | MongoDB, RabbitMQ | |
-| `productdetails-worker` | MongoDB, RabbitMQ | |
-| `productdetails-tagging-worker` | MongoDB, RabbitMQ | |
+| `productdetails-api` | MongoDB, the migration job, RabbitMQ | Admin password, signing key |
+| `productdetails-promotion-api` | MongoDB, the migration job, RabbitMQ | Admin password, signing key |
+| `productdetails-promotion-worker` | MongoDB, the migration job, RabbitMQ | |
+| `productdetails-worker` | MongoDB, the migration job, RabbitMQ | |
+| `productdetails-tagging-worker` | MongoDB, the migration job, RabbitMQ | |
 | `productdetails-web` | Both APIs | The addresses of both APIs |
 
 ```mermaid
 flowchart TB
   M[("mongodb")] --> J["Migration job"]
-  M --> A["Product API, Promotion API"]
+  J --> A["Product API, Promotion API"]
   R[("rabbitmq")] --> A
-  M --> W["Promotion, Product and Tagging workers"]
+  J --> W["Promotion, Product and Tagging workers"]
   R --> W
   A --> V["Web app"]
 ```
 
 Two things in this picture are easy to miss.
 
-**Nothing waits for the migration job.** On the first start, the services run next to it while it creates the indexes.
-[Database migration](/services/db-migration) explains what can happen in that moment.
+**Nearly everything waits for the migration job.** If it fails, neither the APIs nor the workers start. That is on
+purpose. A program that finds the database half prepared would fail later, and less clearly.
 
 **The Promotion API waits for RabbitMQ and never uses it.** It only writes to MongoDB, and the Promotion worker does the
 announcing. The reference does no harm, but if RabbitMQ does not come up, the Promotion API does not start either.

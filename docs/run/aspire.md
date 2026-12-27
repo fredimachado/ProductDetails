@@ -89,24 +89,27 @@ flowchart TB
   WK["the three workers"]
   WEB["productdetails-web"]
 
-  M --> MIG & API & PAPI & WK
+  M --> MIG
+  MIG --> API & PAPI & WK
   R --> API & PAPI & WK
   API --> WEB
   PAPI --> WEB
 ```
 
 1. Aspire starts the containers `mongodb` and `rabbitmq`, and waits until both report that they are healthy.
-2. It starts the migration job, both APIs and the three workers. The job waits only for MongoDB.
-3. When both APIs are running, it starts the web app.
+2. As soon as MongoDB is ready, it starts the migration job, `productdetails-dbmigration`. The job creates the
+   collections and indexes and then exits.
+3. When the job has finished, it starts both APIs and the three workers.
+4. When both APIs are running, it starts the web app.
 
-`productdetails-dbmigration` creates the collections and indexes and then exits. On the dashboard it shows as finished
-while everything else is running. That is normal.
+On the dashboard, the migration job shows as finished while everything else is running. That is normal.
 
-::: details Nothing waits for the migration job
-The APIs and workers start at the same time as the migration job, so on the very first start they can be running before
-the indexes exist. MongoDB creates a missing collection when something is first written to it, so they still work. The
-index that stops two products from sharing a code may appear a moment later than the API that inserts them.
-[Database migration](/services/db-migration) looks at this more closely.
+::: details Why everything waits for the migration job
+The job creates the index that stops two products from sharing a code. If the Product API started next to it, that rule
+would be missing for a moment on the very first start.
+
+The wait also means that a job that fails keeps the APIs and workers from starting. If they never leave the waiting
+state, look at the log of the job first. [Database migration](/services/db-migration) has more about it.
 :::
 
 ## The dashboard

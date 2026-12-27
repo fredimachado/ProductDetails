@@ -138,8 +138,9 @@ There is no status field. The last two fields and the clock tell you where a pro
 | a date | `null` | The start was announced. The sale should be running. |
 | a date | `true` | The end was announced. It is over. |
 
-"Announced" means that the field was set just before the message was sent. It does not prove that the price changed.
-[Lost messages](/operations/lost-messages) covers the difference.
+"Announced" means that RabbitMQ had confirmed the message when the field was set. It does not prove that a worker got
+the message or that the price changed. [Lost messages](/operations/lost-messages) covers the difference. If the message
+went out and the field could not be set, the next pass sorts it out.
 
 Index: only `_id`. A migration once created a unique index on `Stockcode`, and a later one dropped it. See
 [Database migration](/services/db-migration).
