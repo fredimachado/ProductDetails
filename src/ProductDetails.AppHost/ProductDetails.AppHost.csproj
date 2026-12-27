@@ -15,5 +15,7 @@
     <PackageReference Include="Aspire.Hosting.RabbitMQ" Version="17.0.0" />
     <PackageReference Include="AspNetCore.HealthChecks.Rabbitmq" Version="9.0.0" />
     <PackageReference Include="Microsoft.Extensions.Configuration.UserSecrets" Version="11.0.0" />
+    <!-- Only here to replace the 18.1.0 that Aspire brings (CVE-2026-142212). Remove it when Aspire asks for 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 </Project>

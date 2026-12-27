@@ -14,6 +14,8 @@
     <PackageReference Include="HotChocolate.AspNetCore.Authorization" Version="16.7.8" />
     <PackageReference Include="HotChocolate.AspNetCore.CommandLine" Version="16.7.8" />
     <PackageReference Include="HotChocolate.Types.Analyzers" Version="16.7.8" />
+    <!-- Only here to replace the 16.3.0 that FastEndpoints.Swagger brings (CVE-2026-142212). Remove it when that asks for 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>

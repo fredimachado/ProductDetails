@@ -10,6 +10,8 @@
   <ItemGroup>
     <PackageReference Include="FastEndpoints" Version="9.0.0" />
     <PackageReference Include="FastEndpoints.Swagger" Version="9.0.0" />
+    <!-- Only here to replace the 16.3.0 that FastEndpoints.Swagger brings (CVE-2026-142212). Remove it when that asks for 18.1.2 or later. -->
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
   </ItemGroup>
 
   <ItemGroup>

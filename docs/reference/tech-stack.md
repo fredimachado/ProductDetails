@@ -39,6 +39,16 @@ choose those versions. They come with Aspire 17.0.0, so a newer Aspire can bring
 | `HotChocolate.Diagnostics` | 16.7.8 | ServiceDefaults | Traces for GraphQL queries |
 | `Microsoft.AspNetCore.Authentication.JwtBearer` | 11.0.0 | Infrastructure | Checks the admin token |
 
+Two more packages are in the project files only for a security fix. Other packages bring them along in a version with a
+known vulnerability, and naming the fixed version replaces it:
+
+| Package | Version | Used in | Comes with | Fixes |
+|---|---|---|---|---|
+| `YamlDotNet` | 18.1.2 | Both APIs, AppHost | `FastEndpoints.Swagger` and Aspire | [CVE-2026-142212](https://github.com/advisories/GHSA-r5w3-c3gf-w53h) |
+| `Microsoft.Bcl.Cryptography` | 10.0.16 | Infrastructure | `JwtBearer` and `MediatR` | [CVE-2026-128145](https://github.com/advisories/GHSA-jhxf-6qff-p2jg) |
+
+They can go when those packages ask for a fixed version themselves.
+
 [SignalR](https://learn.microsoft.com/aspnet/core/signalr/introduction), which sends the live updates, is part of
 ASP.NET Core and needs no package on the server.
 

@@ -13,6 +13,8 @@
     <PackageReference Include="Aspire.RabbitMQ.Client" Version="17.0.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="11.0.0" />
     <PackageReference Include="MongoDB.Entities" Version="26.0.0" />
+    <!-- Only here to replace the 10.0.2 that JwtBearer and MediatR bring (CVE-2026-128145). Remove it when they ask for 10.0.16 or later. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
   </ItemGroup>
 
   <ItemGroup>
