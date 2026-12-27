@@ -8,9 +8,17 @@ browser. The workers do the rest in the background. This page names each piece a
 
 ## The whole shop on one page
 
-The diagram shows every program and the path a promotion takes through them. Follow the numbers.
+The diagram shows every program and the path a promotion takes through them. The numbers are the steps:
 
-![Seven numbered steps: the Admin page calls the Promotion API, which saves the promotion in MongoDB; the Promotion worker finds it and announces it on RabbitMQ; the Product worker and the Tagging worker update prices and tags and announce that a product changed; the Product API tells every open storefront](/images/service-flow.svg)
+1. An admin creates a promotion on the Admin page, or presses **Stop** to end one now.
+2. The Promotion API saves it in MongoDB. Nothing else happens yet.
+3. The Promotion worker finds promotions that have started or ended, and announces them on RabbitMQ.
+4. The Product worker and the Tagging worker each get their own copy. One sets prices, the other sets tags.
+5. Both announce that a product changed.
+6. The Product API hears that.
+7. It tells every open storefront, and each one asks for the products again.
+
+![The web app, two APIs, three workers, the migration job, MongoDB and RabbitMQ, with the seven steps of a promotion numbered on the arrows between them](/images/service-flow.svg)
 
 Read it from left to right:
 
